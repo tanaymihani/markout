@@ -160,8 +160,8 @@ def desk_section() -> list[str]:
         "## The Predictions Cup desk",
         "",
         (
-            "SIG runs a free prediction-market contest for students (Oct 1 to Nov 4, 2026), and its rules allow "
-            "bots as long as each person keeps one account and stays within the platform's limits. I built this "
+            "SIG ran a free prediction-market contest for students from Oct 1 to Nov 4, 2026, and its rules allowed "
+            "bots as long as each person kept one account and stayed within the platform's limits. I built this "
             "desk for it. It runs on a laptop, uses only free public data, and never trades without a click."
         ),
         "",

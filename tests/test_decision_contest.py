@@ -1,5 +1,7 @@
 """Contest simulation: prize splitting, stake caps, fairness, Kelly's median, the report pipeline."""
 
+from datetime import UTC, datetime
+
 import numpy as np
 import pytest
 
@@ -90,9 +92,13 @@ def test_study_and_report_pipeline(tmp_path, monkeypatch):
     C, fd = ct.run_study(base)
     C["first_generated_utc"] = C["generated_utc"]
     ct._figures(C, fd)
-    path = ct.write_report(journal_path=tmp_path / "missing.csv", C=C)
+    during = datetime(2026, 10, 15, tzinfo=UTC)
+    path = ct.write_report(journal_path=tmp_path / "missing.csv", C=C, now=during)
     text = path.read_text()
     assert "The pre-registered policy" in text and "Pending" in text
+    after = datetime(2026, 11, 5, tzinfo=UTC)
+    text = ct.write_report(journal_path=tmp_path / "missing.csv", C=C, now=after).read_text()
+    assert "Nothing to score" in text and "4 November 2026" in text and "Pending" not in text
     assert len(ct.scenarios(C)) == 1 + 2 + 1  # base once, two non-base sweep values, one extra
     rob = ct.robustness(C, [p.name for p in ct.spec_policies()])
     assert all(0 <= r["worst_ratio"] <= 1 for r in rob if np.isfinite(r["worst_ratio"]))

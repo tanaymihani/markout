@@ -166,3 +166,10 @@ def test_cli_end_to_end(sandbox):
     assert saved["journal"]["scores"]["n_resolved"] == 1
     assert saved["journal"]["scores"]["pnl_realized"] == pytest.approx(25 * 0.45 / 0.55)
     assert (plotting.FIGURES / "p_journal_calibration.png").exists()
+
+
+def test_part2_after_the_close():
+    empty = journal.part2_markdown(None, 0, "pending", closed_on="4 November 2026 (noon ET)")
+    assert "Nothing to score" in empty and "4 November 2026" in empty and "Pending" not in empty
+    waiting = journal.part2_markdown(None, 2, "pending", closed_on="4 November 2026 (noon ET)")
+    assert "Pending" in waiting and "2 trades logged" in waiting and "The contest closed on" in waiting

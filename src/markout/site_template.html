@@ -180,7 +180,8 @@
 <section class="lab" id="desk">
   <p class="eyebrow">Product · Predictions Cup</p>
   <h2>The Predictions Cup desk</h2>
-  <p>SIG's student prediction-market contest allows bots, so I built one that runs on a laptop. It pools free
+  <p>SIG's student prediction-market contest (Oct 1 to Nov 4, 2026) allowed bots, so I built one that runs on a
+  laptop. It pools free
   reference prices (Polymarket, Kalshi, option-implied probabilities, earnings history) with the contest's own price,
   proposes trades sized by Kelly and by what the order book can fill, and never trades without a click. A demo
   runs that same Python code in your browser, on a fictional 8-market scenario with paper money.</p>
@@ -219,8 +220,8 @@
     <div><h3>What I learned</h3><p>A prediction and a profit are different things. Queue imbalance predicts the next
     price move, but the fills a real queue gives you are the ones you didn't want. And sizing a fat-tailed bet needs
     the actual distribution of outcomes, not just its mean and variance.</p></div>
-    <div><h3>What's next</h3><p>More trading days and recent data, modelling latency and market impact, and connecting
-    the desk to the contest's live API.</p></div>
+    <div><h3>What's next</h3><p>More recent NASDAQ days, hidden orders and market impact in the fill models, and a
+    second version of the paper with the ten ITCH days.</p></div>
     <div><h3>Built with</h3><p class="tags">{{built_with}}</p></div>
   </div>
 </section>

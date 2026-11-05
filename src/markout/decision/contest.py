@@ -1046,7 +1046,7 @@ def _rel(path) -> str:
         return path.name
 
 
-def write_report(journal_path=None, C: dict | None = None):
+def write_report(journal_path=None, C: dict | None = None, now: datetime | None = None):
     """Regenerate reports/05_predictions_cup.md: Part 1 from the study, Part 2 from the journal."""
     from markout import reporting as rp
     from markout import results
@@ -1062,8 +1062,10 @@ def write_report(journal_path=None, C: dict | None = None):
         scores = journal.score(df)
         if scores is not None:
             journal.figures(df, scores)
-    now = datetime.now(UTC)
-    status = "pending" if scores is None else ("final" if now >= datetime.fromisoformat(CONTEST_END_ET) else "interim")
+    now = now or datetime.now(UTC)
+    end = datetime.fromisoformat(CONTEST_END_ET)
+    closed = now >= end
+    status = "pending" if scores is None else ("final" if closed else "interim")
     results.save(
         "predictions_cup",
         {"contest": C, "journal": {"status": status, "n_logged": n_logged, "scores": scores, "journal_file": _rel(jp)}},
@@ -1075,7 +1077,8 @@ def write_report(journal_path=None, C: dict | None = None):
 `reports/results/predictions_cup.json`; none is typed by hand.*
 """
     part1 = part1_markdown(C) if C else "## Part 1\n\nNot generated yet: run `python -m markout.decision.contest`.\n"
-    part2 = journal.part2_markdown(scores, n_logged, status, C["field"]["brier_skill"] if C else None)
+    closed_on = f"{end.day} {end:%B %Y} (noon ET)" if closed else None
+    part2 = journal.part2_markdown(scores, n_logged, status, C["field"]["brier_skill"] if C else None, closed_on)
     return rp.write("05_predictions_cup", "\n".join([head, part1, part2]))
 
 

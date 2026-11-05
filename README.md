@@ -99,7 +99,7 @@ The paragraphs below are copied from the reports.
 
 ## The Predictions Cup desk
 
-SIG runs a free prediction-market contest for students (Oct 1 to Nov 4, 2026), and its rules allow bots as long as each person keeps one account and stays within the platform's limits. I built this desk for it. It runs on a laptop, uses only free public data, and never trades without a click.
+SIG ran a free prediction-market contest for students from Oct 1 to Nov 4, 2026, and its rules allowed bots as long as each person kept one account and stayed within the platform's limits. I built this desk for it. It runs on a laptop, uses only free public data, and never trades without a click.
 
 - It looks up reference prices for each contest market: real-money prices from Polymarket and Kalshi, option-implied probabilities for stock-price questions, and earnings-beat history. Every suggested match between a contest market and a reference has to be confirmed by hand, because matching is where things quietly go wrong.
 - It pools those references with the contest's own price in log-odds, so it never treats a single reference as the truth.
@@ -114,7 +114,7 @@ The [demo](docs/demo/DEMO.md) runs the whole loop offline on made-up markets (`m
 
 ## How I tried to keep it honest
 
-- 429 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
+- 434 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
 - Walk-forward splits by day, never random rows. Labels never cross a day, so there is nothing to purge; `src/markout/auction/cv.py` explains why.
 - Every variant I tried is logged with its config, daily PnL and git commit, including the losers, so the Deflated Sharpe and PBO count all of the searching. (The 32 auction trials were logged from a working copy whose commit predates this repository's public history, so their SHAs don't resolve on GitHub.)
 - The auction holdout sits behind a guard that refuses a second look (it has been opened 1 time).
