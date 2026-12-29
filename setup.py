@@ -1,9 +1,10 @@
-"""Builds the C++ fill engine (`markout.lob._queue_sim`) into the wheel.
+"""Builds the C++ modules into the wheel: the fill engine (`markout.lob._queue_sim`) and the NASDAQ feed
+handler (`markout.lob._itch`).
 
-Everything else lives in pyproject.toml. The extension is optional: without a C++17 compiler the build
-skips it, and markout uses the Python engine, which gives the same results more slowly
-(`markout.lob.fills.cpp_available()` says which one you have). `make cpp` still builds the same module with
-CMake for development.
+Everything else lives in pyproject.toml. Both are optional: without a C++17 compiler the build skips them, and
+markout uses the Python engines, which give the same results more slowly (`markout.lob.fills.cpp_available()`
+says which one you have). Only the whole-exchange simulator (`markout.lob.market`) needs the compiled code.
+`make cpp` still builds the same modules with CMake for development.
 """
 
 import os
@@ -39,13 +40,16 @@ def macos_libcxx() -> list[str]:
     return ["-nostdinc++", "-isystem", headers] if os.path.exists(os.path.join(headers, "cstddef")) else []
 
 
-engine = Pybind11Extension(
-    "markout.lob._queue_sim",
-    ["cpp/bindings.cpp", "cpp/match_cancels.cpp", "cpp/queue_sim.cpp"],
-    include_dirs=["cpp"],
-    cxx_std=17,
-    extra_compile_args=FLAGS + macos_libcxx(),
-)
-engine.optional = True  # a failed compile skips the extension instead of failing the install
+MODULES = {
+    "_queue_sim": ["cpp/bindings.cpp", "cpp/match_cancels.cpp", "cpp/queue_sim.cpp"],
+    "_itch": ["cpp/itch_bindings.cpp", "cpp/market.cpp"],
+}
+flags = FLAGS + macos_libcxx()
+extensions = [
+    Pybind11Extension(f"markout.lob.{name}", sources, include_dirs=["cpp"], cxx_std=17, extra_compile_args=flags)
+    for name, sources in MODULES.items()
+]
+for e in extensions:
+    e.optional = True  # a failed compile skips the extension instead of failing the install
 
-setup(ext_modules=[engine], cmdclass={"build_ext": build_ext})
+setup(ext_modules=extensions, cmdclass={"build_ext": build_ext})
