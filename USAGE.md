@@ -1,7 +1,7 @@
 # Using Markout on your own data
 
 The reports in this repository run on fixed datasets, but the tools underneath are
-general: a queue-position fill simulator for any LOBSTER day, statistics that correct a
+general: a queue-position fill simulator for any LOBSTER or NASDAQ ITCH day, statistics that correct a
 backtest for the search behind it, Kelly sizing, and Black–Scholes with a hedging
 simulator. This page shows each one from the shell and from Python.
 
@@ -50,6 +50,82 @@ through it. On INTC, where queues are long, the touch backtest says a resting bi
 money and the queue says it loses. `--every`, `--wait`, `--size`, `--start`, `--end` and
 `--models` change the experiment; `--out rows.csv` keeps one row per order; `--json`
 prints machine-readable output.
+
+**What is a touch-fill markout worth?** If your backtest fills resting orders at the touch and
+you have no order book to replay, take this off (report 11 fitted it on half of NASDAQ's active
+stocks and tested it on the other half):
+
+```console
+$ markout haircut --touch 0.5 --half-spread 3
+touch fills report (bps)       0.5
+in the queue, about (bps)      -0.489
+nine in ten stock-days         -1.28 to -0.078
+shares that still fill, about  84%
+Averages over many orders in one stock, before fees and rebates. How it was tested: report 11.
+```
+
+Both inputs are averages for one stock in basis points: the markout after the fill, and half the
+quoted spread. It is not meant for single trades, nor for a rule that picked its moments with
+touch fills, because such a rule looks for the moments when touch fills are wrong. It is also too
+kind where touch fills claim a large gain, more than a fifth of the half-spread, and prints a
+warning there. [Lab 3 on the site](https://tanaymihani.github.io/markout/#lab-stocks) does the same
+arithmetic and shows how 1,903 stocks compare with it.
+
+**Every stock of the exchange at once.** `python -m markout.lob.exchange --simulate FILE` rests
+the same orders in all stocks of a raw NASDAQ ITCH day (`make itch` fetches ten) in one pass of
+about a minute, and writes one row per stock to `data/processed/exchange/`. It needs the C++
+extension. From Python:
+
+```console
+>>> from pathlib import Path
+>>> from markout.lob import itch, market
+>>> run = market.run(itch.feed(Path("data/raw/itch/01302019.NASDAQ_ITCH50.gz")))
+>>> columns = ["orders", "p_fill_touch", "p_fill_fifo", "mk_10_touch_bps", "mk_10_fifo_bps"]
+>>> run.stocks.set_index("symbol").loc[["INTC", "SPY", "SIRI"], columns].round(3)
+        orders  p_fill_touch  p_fill_fifo  mk_10_touch_bps  mk_10_fifo_bps
+symbol
+INTC      9074         0.787        0.748           -0.395          -0.634
+SPY       9074         0.896        0.880           -0.101          -0.160
+SIRI      9074         0.310        0.212            1.821          -3.223
+```
+
+`market.Plan` changes when orders are placed, their size and how long they rest, and
+`trace=["INTC"]` returns the orders of a stock one by one.
+
+**Asking from another program.** `markout mcp` serves the simulator over the
+[Model Context Protocol](https://modelcontextprotocol.io) on standard input and output. It needs
+one more package, `pip install -e ".[mcp]"`, and the client starts it:
+
+```json
+{"mcpServers": {"markout": {"command": "/path/to/.venv/bin/markout", "args": ["mcp"]}}}
+```
+
+An installed package looks for `data/` in `$MARKOUT_HOME`; a clone finds its own.
+
+| Tool | What it answers |
+|---|---|
+| `markout_about` | the four fill models, how often each was right about real orders, what the numbers mean |
+| `markout_list_days` | the stocks and days on this computer |
+| `markout_list_columns` | what a rule can use, with ranges for one stock and day |
+| `markout_test_rule` | what the orders of a rule earned under all four fill models, with intervals |
+| `markout_follow_orders` | what became of single orders: shares in front, fills, why it ended, markouts |
+| `markout_haircut` | the correction above, for stocks whose order book is not here |
+| `markout_check_sharpe` | the Deflated Sharpe Ratio of a series of returns |
+
+A rule is a line such as `imbalance > 0.5 and spread_ticks <= 2`. It is parsed, never executed,
+and sees only what was known when the order was placed. Every answer to a rule says how many
+results the server has shown since it started, because the best of many worthless ones looks good.
+The server writes nothing, opens no connection and accepts no path.
+
+The same questions work from Python. Here is a rule for SIRI that a touch-fill backtest would
+recommend, on ten days: rest an order when the trades of the last ten seconds went its way.
+
+```console
+>>> from markout.lob import explore
+>>> days = [x["day"] for x in explore.stock_days() if x["stock"] == "SIRI"]
+>>> print(explore.look("SIRI", days, rule="trades_10s > 0")["reading"])
+In the queue an order earned -0.2330 bps on average (a loss), before fees and rebates. Filled at the touch it would seem to earn +0.2251 (a gain), with 35% of its fills made up.
+```
 
 **Is a backtest's Sharpe real?** Pass a CSV or Parquet file of per-period PnL and say how
 many variants you tried, and how much their (per-period) Sharpe ratios varied; together
@@ -133,9 +209,33 @@ assert (touch.filled_qty >= fifo.filled_qty).all()  # FIFO is never more generou
 print(fifo.queue_ahead, fifo.filled_qty, fifo.end_reason)  # shares ahead at placement, fills, why it ended
 ```
 
+An order can fill in pieces, because a trade past your price only brings so many shares.
+`fifo.part_order`, `fifo.part_qty` and `fifo.part_idx` list every piece with the message that
+caused it. Touch fills always take the whole order.
+
 `engine="cpp"` forces the C++ engine and `engine="python"` the reference one; the default
 uses C++ when it is built. The tests check that the two agree bit for bit on randomized
 streams.
+
+Most feeds have no order ids, only the size at each price and the trades (L2). The `l2` model
+works from those. When size leaves without a trade it has to guess whether the order that left
+stood in front of you. By default it splits the shares pro rata; `match_cancels` makes a better
+guess from the size and the age of every earlier addition:
+
+```python
+from markout.lob.l2 import match_cancels
+
+prorata = simulate(day.messages, day.book, orders, model="l2")
+guess = match_cancels(day.messages, day.book)  # which addition each cancel most plausibly undid
+matched = simulate(day.messages, day.book, orders, model="l2", cancels=guess)
+print(prorata.filled_qty, matched.filled_qty, fifo.filled_qty)
+```
+
+Neither reads `order_id`, so to run them on your own L2 feed set it to zero and write one message
+per update: type 1 for size that joins, 3 for size that leaves without a trade, 4 for a trade. If
+the order is really yours and part of the feed, pass `in_feed=True` to `Orders.make` with the
+message just before your own submission as `place_idx`; the model then knows that your order is
+still resting. Report 09 measures all of this against real orders.
 
 The experiment behind `markout fills` is three calls: sample decisions on a grid, replay
 them under each model, and summarize the markouts (the mid-price move after each fill, in
@@ -151,6 +251,22 @@ for row in summarize_markouts(per_order):
 ```
 
 On a random stream the markouts mean nothing; on real data they are report 02.
+
+To train your own model on such orders, `markout.learn.data.build(day)` returns every possible
+order of a full trading day with its inputs and, for each fill model, its filled share and what
+it was worth. Report 10 shows why the choice of fill model matters: learn from `"fifo"`, or from
+`"l2"` when your feed has no order ids, not from `"touch"`. The network of that report needs the
+`nn` extra (PyTorch); everything else works without it.
+
+When all you have is the result of a touch-fill backtest, `haircut` estimates what the queue would
+have left of it, in basis points, with the range that held nine in ten stock-days:
+
+```python
+from markout.lob.haircut import haircut
+
+q = haircut(touch=0.5, half_spread=3.0)
+print(round(q.markout, 2), round(q.low, 2), round(q.high, 2))
+```
 
 ### Correcting a backtest for the search behind it
 

@@ -30,9 +30,6 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
-                    <a class="variable" href="#ROOT">ROOT</a>
-            </li>
-            <li>
                     <a class="variable" href="#DATA">DATA</a>
             </li>
             <li>
@@ -59,7 +56,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -74,25 +71,18 @@
                     <h1 class="modulename">
 <a href="./../markout.html">markout</a><wbr>.paths    </h1>
 
-                        <div class="docstring"><p>Filesystem locations. Everything is relative to the repository root.</p>
+                        <div class="docstring"><p>Filesystem locations. Everything is relative to the project root.</p>
+
+<p>In a clone of the repository (and in the in-browser desk's bundle, which keeps the same src/ layout) the root
+is the repository itself. An installed package has no repository, so its root is $MARKOUT_HOME if that is
+set, and the current directory otherwise: <code>markout status</code> and the ITCH converter then use ./data and
+./reports there.</p>
 </div>
 
                 
                 
                 
             </section>
-                <section id="ROOT">
-                    <div class="attr variable">
-            <span class="name">ROOT</span>        =
-<span class="default_value">PosixPath(&#39;.&#39;)</span>
-
-        
-    </div>
-    <a class="headerlink" href="#ROOT"></a>
-    
-    
-
-                </section>
                 <section id="DATA">
                     <div class="attr variable">
             <span class="name">DATA</span>        =

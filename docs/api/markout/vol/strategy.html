@@ -66,6 +66,12 @@
                     <a class="function" href="#run">run</a>
             </li>
             <li>
+                    <a class="function" href="#swap_days">swap_days</a>
+            </li>
+            <li>
+                    <a class="function" href="#ladder">ladder</a>
+            </li>
+            <li>
                     <a class="function" href="#stats">stats</a>
             </li>
             <li>
@@ -80,7 +86,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -95,7 +101,7 @@
                     <h1 class="modulename">
 <a href="./../../markout.html">markout</a><wbr>.<a href="./../vol.html">vol</a><wbr>.strategy    </h1>
 
-                        <div class="docstring"><p>A stylized short-variance strategy: every 21 trading days, sell one month of variance.</p>
+                        <div class="docstring"><p>A stylized short-variance strategy: sell one month (21 trading days) of S&amp;P 500 variance, over and over.</p>
 
 <p>Per $1 of vega notional, a short variance swap struck at K (vol points) that realizes R
 pays
@@ -104,7 +110,11 @@ which is zero when R = K, at most K/2 when nothing moves, and unbounded below: s
 variance is selling insurance. K is VIX at the roll (VIX^2 is the 30-day variance-swap
 rate it replicates) and R is the S&amp;P 500's realized vol over the next 21 trading days.</p>
 
-<p>Timing rules, all using only what is known at the roll:</p>
+<p>Selling once a month means choosing which of 21 trading days the calendar starts on, and the
+result depends on that choice (report 06). <code><a href="#ladder">ladder</a></code> removes it: 1/21 of the position is sold
+at every close, so every start day is in it with the same weight. <code><a href="#run">run</a></code> is one calendar.</p>
+
+<p>Timing rules, all using only what is known at the close when the swap is sold:</p>
 
 <ul>
 <li>always:    sell every month (the baseline);</li>
@@ -238,13 +248,14 @@ for a payoff with a fat left tail.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">rolls</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fr</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>,</span><span class="param">	<span class="n">start</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">end</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>:</span></span>
+        <span class="name">rolls</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fr</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>,</span><span class="param">	<span class="n">start</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">end</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">offset</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span><span class="return-annotation">) -> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#rolls"></a>
     
-            <div class="docstring"><p>Non-overlapping roll dates every H trading days with a complete forward window.</p>
+            <div class="docstring"><p>Non-overlapping roll dates every H trading days with a complete forward window, starting on
+trading day <code>offset</code> (0 to H - 1) of the period.</p>
 </div>
 
 
@@ -253,26 +264,68 @@ for a payoff with a fat left tail.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">run</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fr</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>,</span><span class="param">	<span class="n">rule</span><span class="p">:</span> <span class="n"><a href="#Rule">Rule</a></span>,</span><span class="param">	<span class="n">start</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">end</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cost_vol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span></span><span class="return-annotation">) -> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>:</span></span>
+        <span class="name">run</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fr</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>,</span><span class="param">	<span class="n">rule</span><span class="p">:</span> <span class="n"><a href="#Rule">Rule</a></span>,</span><span class="param">	<span class="n">start</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">end</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cost_vol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span>,</span><span class="param">	<span class="n">offset</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span><span class="return-annotation">) -> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#run"></a>
     
+            <div class="docstring"><p>One monthly calendar: the whole position is sold every H trading days.</p>
+</div>
+
+
+                </section>
+                <section id="swap_days">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">swap_days</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fr</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>,</span><span class="param">	<span class="n">rule</span><span class="p">:</span> <span class="n"><a href="#Rule">Rule</a></span>,</span><span class="param">	<span class="n">start</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">end</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cost_vol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#swap_days"></a>
     
+            <div class="docstring"><p>What the swap sold at each close earns on each of the next H days, per $1 of its vega (zero
+where the rule stays out), and whether the rule sold.</p>
+
+<p>A swap struck at K collects K / (2H) a day and pays 252 r^2 / (2KH) for that day's return r in
+points; its H days add up to <code><a href="#short_var_pnl">short_var_pnl</a></code>. The cost falls on the first day.</p>
+</div>
+
+
+                </section>
+                <section id="ladder">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">ladder</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">days</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span>, </span><span class="param"><span class="n">calendar</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DatetimeIndex</span></span><span class="return-annotation">) -> <span class="n">pandas</span><span class="o">.</span><span class="n">Series</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#ladder"></a>
+    
+            <div class="docstring"><p>PnL per calendar month of selling 1/H of the position at every close.</p>
+
+<p><code>days</code> holds one row per close and one column per day held (<code><a href="#swap_days">swap_days</a></code>, <code>straddle.every_close</code>);
+<code>calendar</code> is the full list of trading days. The total equals the average total of the H monthly
+calendars. The position builds up over the first H days and runs off over the last H.</p>
+</div>
+
 
                 </section>
                 <section id="stats">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">stats</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">res</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">DataFrame</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
+        <span class="name">stats</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">pnl</span><span class="p">:</span> <span class="n">pandas</span><span class="o">.</span><span class="n">Series</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#stats"></a>
     
-    
+            <div class="docstring"><p>Summary of a monthly PnL series, indexed by roll date (<code><a href="#run">run</a></code>) or by month (<code><a href="#ladder">ladder</a></code>).</p>
+</div>
+
 
                 </section>
                 <section id="kelly_exact">

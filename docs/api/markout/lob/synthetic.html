@@ -75,7 +75,13 @@
                                 <a class="function" href="#SyntheticExchange.execute">execute</a>
                         </li>
                         <li>
+                                <a class="function" href="#SyntheticExchange.improve">improve</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#SyntheticExchange.market">market</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SyntheticExchange.jump">jump</a>
                         </li>
                         <li>
                                 <a class="function" href="#SyntheticExchange.hidden">hidden</a>
@@ -110,7 +116,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -330,6 +336,22 @@ output passes <code>lobster.check_consistency</code> by construction.</p>
 
 
                             </div>
+                            <div id="SyntheticExchange.improve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">improve</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">t</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">oid</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">size</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">price</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">printable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SyntheticExchange.improve"></a>
+    
+            <div class="docstring"><p>A resting order trades at a better price than it shows (see <code><a href="itch.html">markout.lob.itch</a></code>): a trade at
+<code>price</code>, unless another message prints it, and the shares leave the level where they stood.</p>
+</div>
+
+
+                            </div>
                             <div id="SyntheticExchange.market" class="classattr">
                                 <div class="attr function">
             
@@ -342,6 +364,22 @@ output passes <code>lobster.check_consistency</code> by construction.</p>
     
             <div class="docstring"><p>Aggressive order of <code>side</code> (+1 buy): walks the opposite book in price-time
 priority, one type-4 message per resting order hit. Returns shares filled.</p>
+</div>
+
+
+                            </div>
+                            <div id="SyntheticExchange.jump" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">jump</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">t</span><span class="p">:</span> <span class="nb">float</span>, </span><span class="param"><span class="n">side</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">size</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SyntheticExchange.jump"></a>
+    
+            <div class="docstring"><p>A trade that breaks time priority: it hits the last order in the queue at the best
+price of <code>side</code>, as a real feed sometimes shows. Returns shares filled.</p>
 </div>
 
 
@@ -409,7 +447,7 @@ repeats the previous state, as in LOBSTER.</p>
                 <section id="KINDS">
                     <div class="attr variable">
             <span class="name">KINDS</span>        =
-<span class="default_value">(&#39;submit&#39;, &#39;cancel&#39;, &#39;delete&#39;, &#39;market&#39;, &#39;hidden&#39;, &#39;cross&#39;, &#39;halt&#39;)</span>
+<span class="default_value">(&#39;submit&#39;, &#39;cancel&#39;, &#39;delete&#39;, &#39;market&#39;, &#39;hidden&#39;, &#39;cross&#39;, &#39;halt&#39;, &#39;jump&#39;, &#39;improve&#39;)</span>
 
         
     </div>
@@ -466,7 +504,7 @@ every action list maps to a well-formed LOBSTER stream.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">random_stream</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rng</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">_generator</span><span class="o">.</span><span class="n">Generator</span>,</span><span class="param">	<span class="n">n_events</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">400</span>,</span><span class="param">	<span class="n">levels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span>,</span><span class="param">	<span class="n">mid</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000000</span>,</span><span class="param">	<span class="n">tick</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span><span class="p">,</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span><span class="p">]</span>:</span></span>
+        <span class="name">random_stream</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rng</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">_generator</span><span class="o">.</span><span class="n">Generator</span>,</span><span class="param">	<span class="n">n_events</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">400</span>,</span><span class="param">	<span class="n">levels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span>,</span><span class="param">	<span class="n">mid</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000000</span>,</span><span class="param">	<span class="n">tick</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span>,</span><span class="param">	<span class="n">jumps</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.02</span>,</span><span class="param">	<span class="n">better</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.02</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span><span class="p">,</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -474,7 +512,9 @@ every action list maps to a well-formed LOBSTER stream.</p>
     
             <div class="docstring"><p>A random but valid event stream: submits near the touch, partial cancels,
 deletes, marketable orders that walk the book, hidden prints, rare cross trades and
-halts. Few levels make orders leave the visible range often.</p>
+halts, a share <code>jumps</code> of trades that break time priority and a share <code>better</code> of trades
+at a better price than displayed (both 0 = a strict queue). Few levels make orders leave
+the visible range often.</p>
 </div>
 
 

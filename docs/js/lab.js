@@ -33,6 +33,11 @@
       auction_adapt2: minus(a.adapted["2"].toFixed(2)), auction_adapt3: minus(a.adapted["3"].toFixed(2)),
       auction_holdout: `${a.holdout.sharpe.toFixed(1)} over ${a.holdout.days} days` });
     if (v) Object.assign(vals, { kelly_pre: v.kelly.pre.toFixed(2), kelly_cont: v.kelly.cont.toFixed(2) });
+    const x = window.MarkoutStocks;
+    if (x) Object.assign(vals, { x_days: String(x.days), x_orders: `${Math.round(x.orders / 1e6)} million`,
+      x_stocks: x.rows.length.toLocaleString("en-US"), x_err_touch: x.error.touch.toFixed(2),
+      x_err_rule: x.error.correction.toFixed(2), x_err_flat: x.error.flat.toFixed(2),
+      x_rule: `${(1 - x.correction.slope).toFixed(2)} × the touch markout minus ${x.correction.level.toFixed(2)} × the half-spread` });
     document.querySelectorAll("[data-k]").forEach((el) => { if (vals[el.dataset.k] !== undefined) el.textContent = vals[el.dataset.k]; });
   }
 
@@ -182,7 +187,69 @@
     return { init, draw };
   })();
 
-  // ------------------------------------------------------------ lab 3: cost slider
+  // ------------------------------------------------------------ lab 3: every stock of the exchange
+  const stocks = (() => {
+    const T = window.MarkoutStocks;
+    if (!T) return { init() {}, draw() {} };
+    const rows = T.rows.map(([symbol, fund, days, half, queue, touch, fifo, ci, l2]) => ({ symbol, fund, days, half, queue, touch, fifo, ci, l2 }));
+    const bySymbol = new Map(rows.map((r) => [r.symbol, r]));
+    const box = $("#s-symbol"), inTouch = $("#s-in-touch"), inHalf = $("#s-in-half");
+    const bps = (v) => `${signed(v)} bps`;
+    let chosen = bySymbol.get("INTC") || rows[0], chart = null;
+    function estimate() {
+      const touch = parseFloat(inTouch.value), half = parseFloat(inHalf.value);
+      if (!Number.isFinite(touch) || !(half > 0)) { $("#s-out").textContent = "Enter both numbers; the half-spread has to be above zero."; return; }
+      const e = M.inTheQueue(touch, half, T.correction);
+      $("#s-out").innerHTML = `In the queue, expect about <b>${bps(e.markout)}</b> a fill. ` + (e.tooGood
+        ? "But do not count on it: touch fills claim more than a fifth of the half-spread here, and in such cases the rule was too kind about half of the time."
+        : `Nine in ten stock-days came out between ${signed(e.low)} and ${signed(e.high)}.`);
+    }
+    function show(symbol) {
+      const r = bySymbol.get(symbol);
+      if (!r) return;
+      chosen = r;
+      pressed($("#s-picks"), symbol);
+      const gap = r.touch - r.fifo;
+      $("#s-about").innerHTML = `<b>${symbol}</b>, ${r.fund ? "an exchange-traded product" : "a company"}, average of ${r.days} days. Its half-spread is ${r.half.toFixed(2)} bps, and the line at the best price is about ${r.queue < 10 ? r.queue.toFixed(1) : Math.round(r.queue)} average trades long. Touch fills flatter it by <b>${gap.toFixed(2)} bps</b> a fill, ${pct(gap / r.half)} of the half-spread.`;
+      $("#s-touch").textContent = bps(r.touch);
+      $("#s-fifo").textContent = bps(r.fifo);
+      $("#s-fifo-ci").textContent = `95% interval ${signed(r.fifo - r.ci)} to ${signed(r.fifo + r.ci)}`;
+      $("#s-l2").textContent = bps(r.l2);
+      inTouch.value = r.touch.toFixed(2); inHalf.value = r.half.toFixed(2);
+      estimate();
+      if (chart) chart.mark(symbol);
+    }
+    function draw() {
+      const x = { min: -0.95, max: 0.6, step: 0.2 }, y = { min: -1.2, max: 0.2, step: 0.2 };
+      const half = (v) => signed(v, 1);
+      const line = (f, x0, x1) => [[x0, f(x0)], [x1, f(x1)]];
+      chart = C.scatter($("#s-chart"), {
+        label: `Touch-fill markout against queue markout for ${rows.length} stocks`,
+        points: rows.map((r) => ({ key: r.symbol, x: r.touch / r.half, y: r.fifo / r.half,
+          tip: () => `<div class="tip-h">${r.symbol}</div><div>touch fills <b>${bps(r.touch)}</b></div><div>real queue <b>${bps(r.fifo)}</b></div>` })),
+        x: { ...x, format: half, label: "what the touch-fill backtest says, in half-spreads" },
+        y: { ...y, format: half, label: "what the real queue pays, in half-spreads" },
+        lines: [{ name: "if touch fills were right", color: C.cssVar("--ink2"), dash: "6 5", points: line((v) => v, x.min, y.max) },
+                { name: "the rule below", color: C.cssVar("--ink"), points: line((v) => M.inTheQueue(v, 1, T.correction).markout, x.min, T.correction.tooGood) }],
+        name: "one stock", chosen: "your pick", color: color(0), accent: color(1), onPick: (k) => { box.value = k; show(k); },
+      });
+      chart.mark(chosen.symbol);
+    }
+    function init() {
+      $("#s-list").innerHTML = rows.map((r) => `<option value="${r.symbol}"></option>`).join("");
+      seg($("#s-picks"), ["INTC", "AAPL", "TSLA", "QQQ", "SIRI"].filter((s) => bySymbol.has(s)).map((s) => [s, s]), chosen.symbol, (k) => { box.value = ""; show(k); });
+      box.addEventListener("input", () => { const s = box.value.trim().toUpperCase(); if (bySymbol.has(s)) show(s); });
+      box.addEventListener("change", () => {
+        const s = box.value.trim().toUpperCase();
+        if (s && !bySymbol.has(s)) { $("#s-about").textContent = `${s} is not in the table: under that ticker it did not trade enough on three of the ${T.days} days.`; }
+      });
+      for (const el of [inTouch, inHalf]) el.addEventListener("input", estimate);
+      draw(); show(chosen.symbol);
+    }
+    return { init, draw };
+  })();
+
+  // ------------------------------------------------------------ lab 4: cost slider
   const auction = (() => {
     if (!D.auction) return { init() {}, draw() {} };
     const A = D.auction, el = $("#a-mult"), base = M.costCurve(A.gross, A.cost, 1);
@@ -204,7 +271,7 @@
     return { init() { el.addEventListener("input", draw); draw(); }, draw };
   })();
 
-  // ------------------------------------------------------------ lab 4: Kelly sizing
+  // ------------------------------------------------------------ lab 5: Kelly sizing
   const kelly = (() => {
     if (!D.vol) return { init() {}, draw() {} };
     const V = D.vol, el = $("#k-size");
@@ -239,6 +306,7 @@
         b.addEventListener("click", () => { el.value = val.toFixed(2); draw(); });
         box.appendChild(b);
       }
+      el.value = V.kelly.full.toFixed(2);
       el.addEventListener("input", draw);
       draw();
     }
@@ -246,9 +314,9 @@
   })();
 
   document.addEventListener("DOMContentLoaded", () => {
-    fillKeys(); queue.init(); fills.init(); auction.init(); kelly.init();
+    fillKeys(); queue.init(); fills.init(); stocks.init(); auction.init(); kelly.init();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const redraw = () => { fills.draw(); auction.draw(); kelly.draw(); };
+    const redraw = () => { fills.draw(); stocks.draw(); auction.draw(); kelly.draw(); };
     if (mq.addEventListener) mq.addEventListener("change", redraw);
   });
 })();

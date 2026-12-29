@@ -9,10 +9,14 @@ import numpy as np
 import pytest
 
 from markout import results
+from markout.lob.haircut import haircut
 from markout.paths import ROOT
 from markout.vol import strategy as S
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+TOUCH_FILLS = [[0.5, 3.0], [-0.41, 0.94], [4.17, 7.89], [0.0, 1.0]]  # markouts and half-spreads, bps
 
 
 def embedded_data() -> dict:
@@ -30,6 +34,7 @@ def labs(tmp_path_factory):
         "v": d["vol"]["kelly"]["full"] / 100,
         "gross": d["auction"]["gross"],
         "cost": d["auction"]["cost"],
+        "touch_fills": TOUCH_FILLS,
     }
     path = tmp_path_factory.mktemp("labs") / "input.json"
     path.write_text(json.dumps(payload))
@@ -92,6 +97,13 @@ def test_kelly_and_wealth_match_python(labs):
     assert out["kelly"]["vContinuous"] == pytest.approx(py["v_continuous"], rel=1e-9)
     assert out["wealth_last"] == pytest.approx(S.wealth_path(np.array(payload["pnl"]), payload["v"])[-1], rel=1e-9)
     assert 100 * py["v_star"] == pytest.approx(d["vol"]["kelly"]["full"], abs=0.01)  # same series as the report
+
+
+def test_the_correction_is_the_one_of_the_package(labs):
+    for (touch, half), js in zip(TOUCH_FILLS, labs[0]["in_the_queue"], strict=True):
+        py = haircut(touch, half)
+        assert [js["markout"], js["low"], js["high"]] == pytest.approx([py.markout, py.low, py.high], rel=1e-12)
+        assert js["tooGood"] == py.too_good
 
 
 def test_cost_slider_reproduces_the_report(labs):

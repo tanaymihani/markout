@@ -1,11 +1,12 @@
 """Build the GitHub Pages site in docs/: `python -m markout.site`.
 
 The page (template: src/markout/site_template.html) is an interactive lab: a queue simulator,
-the replay results for five NASDAQ stocks, a cost slider on the closing-auction strategy and
-a Kelly-sizing lab on the S&P 500 volatility premium, plus the market-making game and the
-Predictions Cup desk. Every number on it is read from saved results here and embedded in
-the page as JSON; only derived results are published, never raw market data. The browser
-code lives in docs/js/ and docs/game.js and is tested against the Python code.
+the replay results for five NASDAQ stocks, a look-up of 1,903 stocks with the correction of
+report 11, a cost slider on the closing-auction strategy and a Kelly-sizing lab on the S&P 500
+volatility premium, plus the market-making game and the Predictions Cup desk. Every number on
+it is read from saved results here and embedded in the page as JSON (the stocks have a file of
+their own, docs/js/stocks.js); only derived results are published, never raw market data. The
+browser code lives in docs/js/ and docs/game.js and is tested against the Python code.
 
 docs/desk/ is the desk itself, running in the visitor's browser: the page, the loader
 (docs/desk/loader.js, which starts Pyodide) and markout-desk.zip, the desk's own modules.
@@ -28,6 +29,7 @@ from typing import Any
 
 from markout import results
 from markout.paths import FIGURES, RESULTS, ROOT
+from markout.reporting import join
 
 DOCS = ROOT / "docs"
 TEMPLATE = Path(__file__).with_name("site_template.html")
@@ -55,6 +57,7 @@ BUILT_WITH = (
     "Polars",
     "SciPy",
     "LightGBM",
+    "PyTorch",
     "C++17",
     "pybind11",
     "JavaScript",
@@ -144,6 +147,42 @@ def micro_data() -> dict | None:
                 }
         out["stocks"][t] = s
     return out
+
+
+def stocks_data() -> dict | None:
+    """Every stock of report 11 and the correction it tested, for lab 3."""
+    res, table = results.load("whole_exchange"), RESULTS / "whole_exchange_stocks.csv"
+    if not res or not table.exists():
+        return None
+    import pandas as pd
+
+    from markout.lob import haircut
+
+    t = pd.read_csv(table, keep_default_na=False)  # NAN is a ticker
+    columns = ["symbol", "etp", "days", "half_spread_bps", "queue_trades", "touch_bps", "queue_bps", "queue_ci_bps"]
+    test = res["correction"]["test"]
+    return {
+        "days": len(res["meta"]["days"]),
+        "orders": res["meta"]["orders"],
+        "correction": {
+            "level": haircut.LEVEL,
+            "slope": haircut.SLOPE,
+            "range": list(haircut.RANGE),
+            "tooGood": haircut.TOO_GOOD,
+        },
+        "error": {
+            "touch": _r(test["touch"]["median_half_spreads"], 3),
+            "correction": _r(test["touch markout"]["median_half_spreads"], 3),
+            "flat": _r(test["a guess of 0.3"]["median_half_spreads"], 3),
+        },
+        "columns": [*columns, "l2_bps"],
+        "rows": t[[*columns, "l2_bps"]].to_numpy().tolist(),
+    }
+
+
+def stocks_script() -> str:
+    data = stocks_data()
+    return f"// written by `markout site`\nwindow.MarkoutStocks = {json.dumps(data, separators=(',', ':'))};\n"
 
 
 def auction_data() -> dict | None:
@@ -245,6 +284,64 @@ def findings() -> list[tuple[str, str, str]]:
                 ),
             )
         )
+    ro = results.load("real_orders")
+    if ro:
+        exact = {k: 100 * r["exact"]["mean"] for k, r in ro["real"].items()}
+        out.append(
+            (
+                "Checked against real orders",
+                "09_real_orders",
+                (
+                    f"A copy placed in front of {ro['meta']['tested'] / 1e6:.1f} million real orders should share their "
+                    f"fate. The simulated queue gets the shares and the moment right for "
+                    f"<span class=num>{exact['fifo']:.0f}%</span> of the real fills, touch fills for "
+                    f"<span class=num>{exact['touch']:.0f}%</span>. Without order ids, pro rata gets "
+                    f"<span class=num>{exact['n=1']:.0f}%</span>, a "
+                    '<a href="https://arxiv.org/abs/2612.36065">published rule</a> that matches cancels by size '
+                    f"<span class=num>{exact['size=0.025/0.953']:.0f}%</span>, and that idea with a longer memory and the "
+                    f"age of each order <span class=num>{exact['tau=0.1']:.0f}%</span>."
+                ),
+            )
+        )
+    lb = results.load("labels")
+    if lb:
+        a, per = lb["models"]["trees/touch"], lb["per_share"]
+        out.append(
+            (
+                "What a model learns from",
+                "10_labels",
+                (
+                    f"Trained on touch fills, LightGBM posts <span class=num>{100 * a['posted']['mean']:.0f}%</span> of all "
+                    f"orders. Its own backtest promises <span class=num>{a['promise']['mean']:+.3f}</span> bps per possible "
+                    f"order; the real queue pays <span class=num>{a['queue']['mean']:+.3f}</span>. The orders that fill only "
+                    f"under touch are the winners, <span class=num>{per['invented']['mean']:+.1f}</span> bps a fill against "
+                    f"<span class=num>{per['real']['mean']:+.1f}</span> for a real one, so the model learns from trades that "
+                    "never happened. Most of the loss is one stock, "
+                    f"{lb['meta']['worst']}; with a maker rebate it spreads to {join(lb['meta']['worst_paid'])}."
+                ),
+            )
+        )
+    ex = results.load("whole_exchange")
+    if ex:
+        gap, fix = ex["gap"], ex["correction"]
+        level, slope = fix["coefficients"][fix["best_form"]]
+        at = gap["pays"]["rebate_cents"].index(0.2)
+        cut = 1 - fix["test"][fix["best_form"]]["median_half_spreads"] / fix["test"]["touch"]["median_half_spreads"]
+        out.append(
+            (
+                "The whole exchange",
+                "11_whole_exchange",
+                (
+                    f"The same orders in everything NASDAQ traded on those days, {ex['meta']['orders'] / 1e6:.0f} million of them. "
+                    f"In all <span class=num>{gap['stocks']:,}</span> stocks that were active enough to measure, touch fills "
+                    "flatter a resting order. With a rebate of 0.2 cents a share they find "
+                    f"<span class=num>{gap['pays']['touch'][at]}</span> stocks where the average fill gains; in the queue there "
+                    f"{'is' if gap['pays']['fifo'][at] == 1 else 'are'} <span class=num>{gap['pays']['fifo'][at]}</span>. "
+                    f"Without order ids, {1 - slope:.2f} × the touch markout minus {level:.2f} × the half-spread removes "
+                    f"<span class=num>{100 * cut:.0f}%</span> of the error on stocks and days it had not seen."
+                ),
+            )
+        )
     ar = results.load("arena")
     if ar:
         k = {r["K"]: r for r in ar["arena"]["k_sweep"]}
@@ -262,7 +359,7 @@ def findings() -> list[tuple[str, str, str]]:
         )
     v = results.load("vol_premium")
     if v:
-        kf = v["kelly_full"]
+        kf, rng = v["kelly_full"], v["one_calendar"]["first_best_range"]
         out.append(
             (
                 "Volatility premium",
@@ -271,7 +368,9 @@ def findings() -> list[tuple[str, str, str]]:
                     f"VIX sat above the volatility that followed <span class=num>{100 * v['share_implied_above']:.0f}%</span> "
                     f"of the time since 1990. But the mean/variance Kelly formula asks for "
                     f"<span class=num>{kf['v_continuous'] / kf['v_star']:.1f}x</span> the growth-optimal size, and every "
-                    "Kelly fraction fitted on 1993–2007 was wiped out after 2008."
+                    "Kelly fraction fitted on 1993–2007 was wiped out after 2008. A timing rule that looked good on one "
+                    f"monthly calendar scores a Sharpe of <span class=num>{rng['lo']:.2f}</span> to "
+                    f"<span class=num>{rng['hi']:.2f}</span> depending only on the day it starts."
                 ),
             )
         )
@@ -299,6 +398,15 @@ def hero_tiles() -> str:
             (
                 f"{intc['touch']['mk_10_bps']:+.2f} → {intc['fifo']['mk_10_bps']:+.2f} bps",
                 "INTC resting orders in June 2012, ten seconds after the fill: touch-fill backtest vs a real queue",
+            )
+        )
+    if ex := results.load("whole_exchange"):
+        gap = ex["gap"]
+        tiles.append(
+            (
+                f"{round(gap['share_positive']['stocks'] * gap['stocks']):,} of {gap['stocks']:,}",
+                f"NASDAQ stocks in which a touch-fill backtest flatters a resting order, over {len(ex['meta']['days'])} full "
+                f"days: by {gap['median_gap']['half_spreads']['mean']:.0%} of the half-spread in the median stock",
             )
         )
     if a:  # one period throughout: the 240 walk-forward days
@@ -427,6 +535,7 @@ def build() -> str:
         if src.exists():
             shutil.copy(src, DOCS / "img" / src.name)
     (DOCS / ".nojekyll").write_text("")
+    (DOCS / "js" / "stocks.js").write_text(stocks_script())
     return render()
 
 

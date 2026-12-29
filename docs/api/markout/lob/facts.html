@@ -75,6 +75,9 @@
                                 <a class="variable" href="#Facts.n_hidden_exec">n_hidden_exec</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Facts.hidden_inside">hidden_inside</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Facts.n_trades">n_trades</a>
                         </li>
                         <li>
@@ -105,12 +108,15 @@
                     <a class="function" href="#autocorrelation">autocorrelation</a>
             </li>
             <li>
+                    <a class="function" href="#hidden_inside">hidden_inside</a>
+            </li>
+            <li>
                     <a class="function" href="#compute_facts">compute_facts</a>
             </li>
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -182,7 +188,7 @@ stock as <em>large-tick</em> when its spread equals one tick more than half of t
                             <div id="Facts.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Facts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mean_price_usd</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">tick_bps</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">spread_ticks</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">spread_bps</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">share_one_tick</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">depth_best</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">n_messages</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">n_by_type</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">n_visible_exec</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">n_hidden_exec</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">n_trades</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">volume_visible</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">sign_acf</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">tick_class</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+        <span class="name">Facts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mean_price_usd</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">tick_bps</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">spread_ticks</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">spread_bps</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">share_one_tick</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">depth_best</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">n_messages</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">n_by_type</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">n_visible_exec</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">n_hidden_exec</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">hidden_inside</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">n_trades</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">volume_visible</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">sign_acf</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">tick_class</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
 
         
     </div>
@@ -312,6 +318,17 @@ stock as <em>large-tick</em> when its spread equals one tick more than half of t
     
 
                             </div>
+                            <div id="Facts.hidden_inside" class="classattr">
+                                <div class="attr variable">
+            <span class="name">hidden_inside</span><span class="annotation">: float</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Facts.hidden_inside"></a>
+    
+    
+
+                            </div>
                             <div id="Facts.n_trades" class="classattr">
                                 <div class="attr variable">
             <span class="name">n_trades</span><span class="annotation">: int</span>
@@ -429,6 +446,24 @@ buyer-initiated trade, i.e. the execution of a <em>sell</em> limit order (direct
     <a class="headerlink" href="#autocorrelation"></a>
     
             <div class="docstring"><p>Sample autocorrelation rho(k) = sum (x_i - xbar)(x_{i+k} - xbar) / sum (x_i - xbar)^2.</p>
+</div>
+
+
+                </section>
+                <section id="hidden_inside">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">hidden_inside</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">day</span><span class="p">:</span> <span class="n"><a href="lobster.html#Day">markout.lob.lobster.Day</a></span>,</span><span class="param">	<span class="n">session</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">34500.0</span><span class="p">,</span> <span class="mf">57300.0</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#hidden_inside"></a>
+    
+            <div class="docstring"><p>Share of hidden executions strictly inside the spread that stood before their timestamp began.</p>
+
+<p>One order often takes the displayed shares first and hidden ones at the same price right after. By then the
+displayed ones have left the book, so against the row just before it such a trade looks as if it were inside.</p>
 </div>
 
 

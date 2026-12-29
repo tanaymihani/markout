@@ -39,6 +39,9 @@
                     <a class="variable" href="#MODEL_CODE">MODEL_CODE</a>
             </li>
             <li>
+                    <a class="variable" href="#DUST">DUST</a>
+            </li>
+            <li>
                     <a class="class" href="#End">End</a>
                             <ul class="memberlist">
                         <li>
@@ -90,7 +93,13 @@
                                 <a class="variable" href="#Orders.max_wait">max_wait</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Orders.in_feed">in_feed</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Orders.make">make</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Orders.own_message">own_message</a>
                         </li>
                 </ul>
 
@@ -126,7 +135,19 @@
                                 <a class="variable" href="#Fills.queue_ahead">queue_ahead</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Fills.part_order">part_order</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Fills.part_qty">part_qty</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Fills.part_idx">part_idx</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Fills.FIELDS">FIELDS</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Fills.PARTS">PARTS</a>
                         </li>
                         <li>
                                 <a class="function" href="#Fills.equals">equals</a>
@@ -152,7 +173,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -184,17 +205,27 @@ anyone else's behaviour (the main limitation of any replay).</p>
 <li>at placement we queue behind the displayed depth at our price (<code>queue_ahead</code>);</li>
 <li>orders submitted at our price afterwards sit behind us (their ids are tracked);</li>
 <li>a partial cancel or delete of any other id at our price shrinks the queue ahead;</li>
-<li>a visible execution (type 4) at our price consumes the queue ahead first, and the
-remainder fills us;</li>
-<li>hidden executions (type 5) at our price are ignored: Nasdaq gives displayed
-orders priority over non-displayed ones at the same price, so a hidden fill means
-nobody reached our displayed queue.</li>
+<li>a visible execution (type 4) at our price is read by order id. If the order was ahead
+of us, the queue ahead shrinks. If it joined behind us, the trade got past our place in
+the queue: with nobody ahead it fills us, for the shares it took;</li>
+<li>if shares are still ahead when an order behind us trades, one of two things happened.
+Either one aggressive order swept the level and its prints came out of queue order:
+they all carry the same timestamp, so once the queue ahead is gone within that
+timestamp, those shares fill us. Or that order had a priority the feed does not show:
+then nothing happens to us (report 09 counts both cases). Versions before 1.2 took
+such a trade out of the queue ahead, which moved us up a little too fast;</li>
+<li>Nasdaq trades displayed orders before hidden ones at the same price. So once every
+displayed order at our price has gone, a hidden execution (type 5) there would have
+met us first, and it fills us for its shares. While displayed shares still stand at
+our price it says nothing about our side of the book: a hidden order from the other
+side took the trade, and we stay where we are. Versions before 1.2 ignored both. (A
+midpoint order would have moved with our quote, but the feed does not mark those.)</li>
 </ol></li>
 <li><code>through</code>: filled only when the market trades <em>through</em> our price. This is the
-"always last in line" model: every other order at our price, even ones that arrive
-later, is assumed to trade first, so only an aggressor who exhausts the displayed
+"always last in line" model: every other order at our price, even hidden ones and ones
+that arrive later, is assumed to trade first, so only an aggressor who exhausts the
 level and keeps going reaches us, and the data show that as a print strictly beyond
-our price (or the opposite quote reaching it). We deliberately do not also fill when
+our price (or an opposite order at it). We deliberately do not also fill when
 an execution merely empties our level: when an aggressor clears the level exactly,
 FIFO leaves us first in line but unfilled, so that trigger would make the
 "pessimistic" model fill more often than FIFO (it did, for the three small-tick
@@ -203,20 +234,33 @@ through &lt;= fifo &lt;= touch (tested).</li>
 <li><code>l2</code>: what a backtester sees with aggregated depth only (L2: the size at each price,
 and the trades), as most must. It never reads order ids. We start behind the displayed
 depth; new orders at our price join behind us; a visible execution at our price takes
-the queue ahead first (price-time priority is public). A cancel or delete at our price
+the queue ahead first (price-time priority is public), and a hidden one counts once the
+displayed level is empty, as in <code>fifo</code>. A cancel or delete at our price
 could be anywhere in the queue, so it shrinks the shares ahead and behind in proportion
-to their sizes (the pro-rata assumption). Fills are whole shares (rounded down). How
+to their sizes (the pro-rata assumption). Fills are whole shares (rounded down, after
+allowing for rounding error: see <code><a href="#DUST">DUST</a></code>). How
 far this lands from <code>fifo</code>, which knows where every cancel was, is what an L2
-backtest gets wrong.</li>
+backtest gets wrong. <code>l2_power</code> = n changes the split: a cancel takes the fraction
+(ahead / total) ** n of its size from the queue ahead. n = 1 is pro-rata; a larger n puts
+more of every cancel behind us; n = inf puts all of it there until nobody is left behind.
+This is the third power model of hftbacktest. A better answer uses what the feed also shows,
+the size and age of every earlier addition: pass <code>cancels=match_cancels(messages, book)</code>
+(<code><a href="l2.html">markout.lob.l2</a></code>) and each cancel is taken from ahead of us or from behind us according to
+when the order it most plausibly removed had joined. Report 09 compares them. An order that
+really is in the data (<code><a href="#Orders.in_feed">Orders.in_feed</a></code>) gets one more fact, which its owner would know: it
+is still resting, so its shares are not queued behind it and no cancel is blamed on it.</li>
 </ul>
 
-<p>Rules shared by all three models:</p>
+<p>Rules shared by every model:</p>
 
 <ul>
-<li>A trade at a price strictly beyond ours (below a buy limit, above a sell limit), or
-the opposite best quote reaching our price, fills the whole remaining quantity: the
-aggressive order that did it would have had to trade with us first. With 100-share
-orders it is almost always large enough.</li>
+<li>Whoever goes past our price would have had to trade with us first: a trade strictly
+beyond it (below a buy limit, above a sell limit), or a new order from the other side
+at our price or beyond. Those shares fill us, and no more than those: where 7 shares of
+a $2,000 stock go past an order for 100, 7 are filled and 93 keep waiting, now first in
+line. The touch model alone fills the whole order, as the backtests it stands for do.
+Versions before 1.2 filled it whole in every model, which was too kind to the stocks
+that trade in small lots (report 07 counts them).</li>
 <li>Fills are at our limit price (we are the passive side).</li>
 <li>The order is cancelled once more than <code>max_wait</code> seconds have passed since the
 placement message (<code>timeout</code>), or when its price leaves the 10 visible levels
@@ -227,7 +271,7 @@ visible levels, is <code>rejected</code> and never becomes active.</li>
 </ul>
 
 <p>Order of operations for message n: (1) expire orders whose deadline is before
-time[n]; (2) apply message n; (3) check the book row n for crosses and level exits;
+time[n]; (2) apply message n; (3) check the book row n for level exits;
 (4) activate the orders placed at n. Each order's outcome depends only on its own
 parameters and the message stream, so the processing order of concurrent orders
 cannot change the result. That makes the algorithm straightforward to port (see
@@ -273,6 +317,18 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
         
     </div>
     <a class="headerlink" href="#MODEL_CODE"></a>
+    
+    
+
+                </section>
+                <section id="DUST">
+                    <div class="attr variable">
+            <span class="name">DUST</span>        =
+<span class="default_value">1e-06</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DUST"></a>
     
     
 
@@ -405,7 +461,7 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
                             <div id="Orders.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Orders</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">place_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">side</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">price</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">size</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">max_wait</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span></span>)</span>
+        <span class="name">Orders</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">place_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">side</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">price</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">size</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">max_wait</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">in_feed</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -469,18 +525,45 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
     
 
                             </div>
+                            <div id="Orders.in_feed" class="classattr">
+                                <div class="attr variable">
+            <span class="name">in_feed</span><span class="annotation">: numpy.ndarray | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Orders.in_feed"></a>
+    
+    
+
+                            </div>
                             <div id="Orders.make" class="classattr">
                                 <div class="attr function">
                     <div class="decorator decorator-staticmethod">@staticmethod</div>
 
         <span class="def">def</span>
-        <span class="name">make</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">place_idx</span>,</span><span class="param">	<span class="n">side</span>,</span><span class="param">	<span class="n">price</span>,</span><span class="param">	<span class="n">size</span><span class="o">=</span><span class="mi">100</span>,</span><span class="param">	<span class="n">max_wait</span><span class="o">=</span><span class="mf">60.0</span></span><span class="return-annotation">) -> <span class="n"><a href="#Orders">Orders</a></span>:</span></span>
+        <span class="name">make</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">place_idx</span>,</span><span class="param">	<span class="n">side</span>,</span><span class="param">	<span class="n">price</span>,</span><span class="param">	<span class="n">size</span><span class="o">=</span><span class="mi">100</span>,</span><span class="param">	<span class="n">max_wait</span><span class="o">=</span><span class="mf">60.0</span>,</span><span class="param">	<span class="n">in_feed</span><span class="o">=</span><span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#Orders">Orders</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#Orders.make"></a>
     
     
+
+                            </div>
+                            <div id="Orders.own_message" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">own_message</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Orders.own_message"></a>
+    
+            <div class="docstring"><p>The message that submitted each order, for the orders that are in the data; -9 for the others.</p>
+</div>
+
 
                             </div>
                 </section>
@@ -502,7 +585,7 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
                             <div id="Fills.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Fills</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">filled_qty</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_time</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_price</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_time</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_reason</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">queue_ahead</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span></span>)</span>
+        <span class="name">Fills</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">filled_qty</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_time</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">fill_price</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_time</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">end_reason</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">queue_ahead</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">part_order</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">part_qty</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>,</span><span class="param">	<span class="n">part_idx</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span></span>)</span>
 
         
     </div>
@@ -599,6 +682,39 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
     
 
                             </div>
+                            <div id="Fills.part_order" class="classattr">
+                                <div class="attr variable">
+            <span class="name">part_order</span><span class="annotation">: numpy.ndarray</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Fills.part_order"></a>
+    
+    
+
+                            </div>
+                            <div id="Fills.part_qty" class="classattr">
+                                <div class="attr variable">
+            <span class="name">part_qty</span><span class="annotation">: numpy.ndarray</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Fills.part_qty"></a>
+    
+    
+
+                            </div>
+                            <div id="Fills.part_idx" class="classattr">
+                                <div class="attr variable">
+            <span class="name">part_idx</span><span class="annotation">: numpy.ndarray</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Fills.part_idx"></a>
+    
+    
+
+                            </div>
                             <div id="Fills.FIELDS" class="classattr">
                                 <div class="attr variable">
             <span class="name">FIELDS</span>        =
@@ -608,6 +724,18 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
         
     </div>
     <a class="headerlink" href="#Fills.FIELDS"></a>
+    
+    
+
+                            </div>
+                            <div id="Fills.PARTS" class="classattr">
+                                <div class="attr variable">
+            <span class="name">PARTS</span>        =
+<span class="default_value">(&#39;part_order&#39;, &#39;part_qty&#39;, &#39;part_idx&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Fills.PARTS"></a>
     
     
 
@@ -632,7 +760,7 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">simulate_python</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
+        <span class="name">simulate_python</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">l2_power</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">cancels</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">split</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
 
         
     </div>
@@ -660,7 +788,7 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">simulate_cpp</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
+        <span class="name">simulate_cpp</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">l2_power</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">cancels</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">split</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
 
         
     </div>
@@ -673,13 +801,16 @@ runs the C++17 port; <code>"auto"</code> uses C++ when the extension is built.</
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">simulate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'fifo'</span>,</span><span class="param">	<span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
+        <span class="name">simulate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">messages</span><span class="p">:</span> <span class="n"><a href="lobster.html#Messages">markout.lob.lobster.Messages</a></span>,</span><span class="param">	<span class="n">book</span><span class="p">:</span> <span class="n"><a href="lobster.html#Book">markout.lob.lobster.Book</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="#Orders">Orders</a></span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'fifo'</span>,</span><span class="param">	<span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">l2_power</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">cancels</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">split</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="n"><a href="#Fills">Fills</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#simulate"></a>
     
-            <div class="docstring"><p>Run one fill model. engine: "python" (reference), "cpp", or "auto".</p>
+            <div class="docstring"><p>Run one fill model. engine: "python" (reference), "cpp", or "auto". <code>l2_power</code> and <code>cancels</code> say how
+the "l2" model places a cancel in the queue; with <code>cancels</code> (from <code>l2.match_cancels</code>) the power is not used.
+<code>split</code> is for matches to be taken with a grain of salt: the share of a cancel that leaves the queue ahead of
+us when the matched order joined after us, and when it joined before.</p>
 </div>
 
 

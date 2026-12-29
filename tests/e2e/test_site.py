@@ -20,6 +20,23 @@ def test_site_loads_without_errors_and_the_labs_respond(page, site_url):
     page.locator("#f-stock button").last.click()
     assert page.inner_text("#f-summary") != first
 
+    assert page.locator("#s-chart circle").count() > 1900  # a dot for every stock, and the ring
+    page.fill("#s-symbol", "siri")
+    assert page.inner_text("#s-about").startswith("SIRI") and page.inner_text("#s-touch").startswith("+")
+    assert page.inner_text("#s-fifo").startswith("−") and "do not count on it" in page.inner_text("#s-out")
+    page.fill("#s-in-touch", "0.5")
+    page.fill("#s-in-half", "3")
+    assert "−0.49 bps" in page.inner_text("#s-out") and "−1.28 and −0.08" in page.inner_text(
+        "#s-out"
+    )  # as `markout haircut`
+    page.fill("#s-symbol", "NO.SUCH")
+    page.dispatch_event("#s-symbol", "change")
+    assert "not in the table" in page.inner_text("#s-about")
+    page.locator("#s-chart svg > circle").scroll_into_view_if_needed()
+    ring = page.locator("#s-chart svg > circle").bounding_box()
+    page.mouse.click(ring["x"] + ring["width"] / 2, ring["y"] + ring["height"] / 2)  # a dot can be picked
+    assert page.inner_text("#s-about").startswith("SIRI")
+
     sharpe = page.inner_text("#a-sharpe")
     page.fill("#a-mult", "3")
     page.dispatch_event("#a-mult", "input")

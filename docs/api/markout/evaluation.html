@@ -103,6 +103,9 @@
                     <a class="function" href="#sharpe_ci">sharpe_ci</a>
             </li>
             <li>
+                    <a class="function" href="#sharpe_diff_ci">sharpe_diff_ci</a>
+            </li>
+            <li>
                     <a class="function" href="#mean_ci">mean_ci</a>
             </li>
             <li>
@@ -165,7 +168,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -185,7 +188,7 @@
 <pre><code>registry        append-only log of every trial (config, git SHA, daily PnL)
 dsr             Probabilistic and Deflated Sharpe ratios (Bailey &amp; López de Prado 2014)
 pbo             Probability of Backtest Overfitting via CSCV (Bailey et al. 2017)
-bootstrap       stationary block bootstrap CIs for the Sharpe ratio and the mean
+bootstrap       stationary block bootstrap CIs: Sharpe ratio, a difference of two, the mean
 holdout         run-once guard around the sealed holdout
 forecast_tests  Diebold-Mariano test with the HLN small-sample correction
 </code></pre>
@@ -698,6 +701,28 @@ seed : RNG seed, so the interval is reproducible.</p>
 n_boot, n_valid (replications with a defined Sharpe), se (bootstrap sd) and T.
 Everything is per period: multiply point, lo and hi by sqrt(252) to annualize daily
 values for display.</p>
+</div>
+
+
+                </section>
+                <section id="sharpe_diff_ci">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sharpe_diff_ci</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">a</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span>,</span><span class="param">	<span class="n">b</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span>,</span><span class="param">	<span class="n">level</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.95</span>,</span><span class="param">	<span class="n">n_boot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5000</span>,</span><span class="param">	<span class="n">block</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span><span class="return-annotation">) -> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sharpe_diff_ci"></a>
+    
+            <div class="docstring"><p>Stationary-bootstrap percentile CI for sharpe(a) - sharpe(b), two strategies over the same periods.</p>
+
+<p>Both are resampled with the same periods, so whatever they share (the same market, often most of
+the same trades) stays paired. Two separate intervals that overlap say much less: they ignore it.</p>
+
+<p>Parameters are those of <code><a href="#sharpe_ci">sharpe_ci</a></code>; a period where either value is NaN is dropped. <code>block</code> None
+uses the longer of the two Politis-White lengths. Same return keys, per period: multiply point,
+lo and hi by the square root of the periods in a year to annualize.</p>
 </div>
 
 

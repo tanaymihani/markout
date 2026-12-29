@@ -23,6 +23,7 @@ OUT = ROOT / "docs" / "api"
 EXTRA = tuple(f"markout.evaluation.{m}" for m in ("dsr", "bootstrap", "registry", "holdout", "forecast_tests"))
 SKIP = (
     "markout.lob._queue_sim",
+    "markout.lob._itch",
     "markout.*.report",
     "markout.lob.figures",
     "markout.lob.bench",

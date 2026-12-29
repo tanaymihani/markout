@@ -75,6 +75,9 @@
                     <a class="function" href="#queue_buckets">queue_buckets</a>
             </li>
             <li>
+                    <a class="function" href="#after_fill">after_fill</a>
+            </li>
+            <li>
                     <a class="function" href="#order_markouts">order_markouts</a>
             </li>
             <li>
@@ -92,7 +95,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -119,9 +122,9 @@ and the gap between the filled and the unconditional markout measures it.</p>
 <ul>
 <li><code><a href="#sample_orders">sample_orders</a></code> places a 100-share order at the best bid and one at the best ask
 every 5 s of the trimmed session, each alive for at most 60 s after its decision time.</li>
-<li><code><a href="#order_markouts">order_markouts</a></code> marks every filled order to the mid at +100 ms, 1 s, 10 s and 60 s
-after its (last) fill, and every order, filled or not, as if it had been filled
-instantly at its decision time: the unconditional baseline.</li>
+<li><code><a href="#order_markouts">order_markouts</a></code> marks every filled share to the mid at +100 ms, 1 s, 10 s and 60 s
+after its own fill (an order can be filled in pieces), and every order, filled or not,
+as if it had been filled instantly at its decision time: the unconditional baseline.</li>
 <li><code><a href="#spread_decomposition">spread_decomposition</a></code> does the classic split of the file's own trades,
 effective spread = realized spread + price impact, at 5 s and 60 s.</li>
 </ul>
@@ -311,6 +314,22 @@ t + latency + max_wait.</p>
     <a class="headerlink" href="#queue_buckets"></a>
     
             <div class="docstring"><p>0..3 for queue ahead &lt; 0.5x, 0.5-1x, 1-2x, &gt;= 2x the median queue.</p>
+</div>
+
+
+                </section>
+                <section id="after_fill">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">after_fill</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">day</span><span class="p">:</span> <span class="n"><a href="lobster.html#Day">markout.lob.lobster.Day</a></span>,</span><span class="param">	<span class="n">orders</span><span class="p">:</span> <span class="n"><a href="fills.html#Orders">markout.lob.fills.Orders</a></span>,</span><span class="param">	<span class="n">fills</span><span class="p">:</span> <span class="n"><a href="fills.html#Fills">markout.lob.fills.Fills</a></span>,</span><span class="param">	<span class="n">horizon</span><span class="p">:</span> <span class="nb">float</span></span><span class="return-annotation">) -> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#after_fill"></a>
+    
+            <div class="docstring"><p>What each order gained per filled share <code>horizon</code> seconds after the fill, in price units. Every piece of a fill is
+marked at its own time. NaN for an order that was not filled.</p>
 </div>
 
 

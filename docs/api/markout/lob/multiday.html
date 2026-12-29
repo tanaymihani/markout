@@ -51,7 +51,16 @@
                     <a class="variable" href="#LAT_MODELS">LAT_MODELS</a>
             </li>
             <li>
+                    <a class="variable" href="#BOUND_MODELS">BOUND_MODELS</a>
+            </li>
+            <li>
                     <a class="function" href="#throughput">throughput</a>
+            </li>
+            <li>
+                    <a class="function" href="#post_only">post_only</a>
+            </li>
+            <li>
+                    <a class="function" href="#if_post_only">if_post_only</a>
             </li>
             <li>
                     <a class="function" href="#cell">cell</a>
@@ -95,7 +104,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -124,12 +133,13 @@ every 5 s, 100 shares, resting up to 60 s); the headline is the touch-minus-FIFO
 <li>the C++ engine's throughput on the full day (messages replayed per second);</li>
 <li>the L2-only fill model against the FIFO "truth" (report 08): fill rate, markout, and how
 often the two agree on whether an order filled at all;</li>
-<li>a latency sweep: the same decisions with the order reaching the book 1 ms to 500 ms later.</li>
+<li>a latency sweep: the same decisions with the order reaching the book 1 ms to 500 ms later;</li>
+<li>a bound: the same orders if everyone who came to rest against them had stepped back (<code><a href="#post_only">post_only</a></code>).</li>
 </ul>
 
 <p>The post-or-cross rule of report 02 is then chosen on every day but one and scored on the day
-left out, so each day is out of sample once; intervals resample whole days (<code>bootstrap.mean_ci</code>
-with block length 1), because decisions within a day share a market.</p>
+left out, so each day is out of sample once; in every interval a day is one observation (<code>evaluation.days</code>),
+because decisions within a day share a market.</p>
 
 <pre><code>python -m <a href="">markout.lob.multiday</a>        # -&gt; reports/07_many_days.md, 08_l2_and_latency.md
 </code></pre>
@@ -223,6 +233,18 @@ with block length 1), because decisions within a day share a market.</p>
     
 
                 </section>
+                <section id="BOUND_MODELS">
+                    <div class="attr variable">
+            <span class="name">BOUND_MODELS</span>        =
+<span class="default_value">(&#39;touch&#39;, &#39;fifo&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BOUND_MODELS"></a>
+    
+    
+
+                </section>
                 <section id="throughput">
                     <div class="attr function">
             
@@ -234,6 +256,40 @@ with block length 1), because decisions within a day share a market.</p>
     <a class="headerlink" href="#throughput"></a>
     
             <div class="docstring"><p>Messages replayed per second by each fill model (one warm-up run, then the best of three).</p>
+</div>
+
+
+                </section>
+                <section id="post_only">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">post_only</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">day</span><span class="p">:</span> <span class="n"><a href="lobster.html#Day">markout.lob.lobster.Day</a></span>, </span><span class="param"><span class="n">side</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="lobster.html#Day">markout.lob.lobster.Day</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#post_only"></a>
+    
+            <div class="docstring"><p>The day as our orders on <code>side</code> would meet it if whoever came to rest against them had stepped back.</p>
+
+<p>The engine lets a new order from the other side at our price trade with us. An order marked post-only would have
+moved away instead, and the public feed does not show that mark. Here every such order is one, except what is left
+of an order that traded in the same nanosecond: that one came to trade. The engine skips a message without a side.</p>
+</div>
+
+
+                </section>
+                <section id="if_post_only">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">if_post_only</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">day</span><span class="p">:</span> <span class="n"><a href="lobster.html#Day">markout.lob.lobster.Day</a></span>,</span><span class="param">	<span class="n">sample</span><span class="p">:</span> <span class="n"><a href="markouts.html#Sample">markout.lob.markouts.Sample</a></span>,</span><span class="param">	<span class="n">engine</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#if_post_only"></a>
+    
+            <div class="docstring"><p>Fill rates and markouts of the same orders on <code><a href="#post_only">post_only</a></code> days, for buys and sells in turn.</p>
 </div>
 
 

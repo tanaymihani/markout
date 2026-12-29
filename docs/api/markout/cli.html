@@ -39,6 +39,12 @@
                     <a class="function" href="#cmd_fills">cmd_fills</a>
             </li>
             <li>
+                    <a class="function" href="#cmd_haircut">cmd_haircut</a>
+            </li>
+            <li>
+                    <a class="function" href="#cmd_mcp">cmd_mcp</a>
+            </li>
+            <li>
                     <a class="function" href="#cmd_sharpe">cmd_sharpe</a>
             </li>
             <li>
@@ -68,7 +74,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -89,12 +95,14 @@
 markout fills MESSAGES.csv BOOK.csv          queue-position fills and markouts for any LOBSTER day
 markout fills --ticker INTC                  ... or one of the bundled sample days (make lobster)
 markout fills --ticker INTC --date 2019-01-30   ... or a NASDAQ ITCH day (python -m <a href="lob/itch.html">markout.lob.itch</a>)
+markout haircut --touch 0.5 --half-spread 3  what a touch-fill markout is worth in the queue (report 11)
 markout sharpe pnl.csv --trials 40 --sr-var 0.0004
                                              Sharpe with a bootstrap CI, PSR and the Deflated Sharpe
 markout pbo trials.csv                       probability of backtest overfitting (CSCV)
 markout kelly --p 0.62 --price 0.55          Kelly stake for a binary contract
 markout report microstructure                regenerate one report (or `all`)
 markout site | markout readme                rebuild docs/index.html or README.md from the results
+markout mcp                                  the fill simulator as a local tool server (Model Context Protocol)
 markout desk serve --paper                   the Predictions Cup desk (same as python -m <a href="cup.html">markout.cup</a>)
 </code></pre>
 
@@ -109,7 +117,7 @@ markout desk serve --paper                   the Predictions Cup desk (same as p
                     <div class="attr variable">
             <span class="name">REPORTS</span>        =
 <input id="REPORTS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="REPORTS-view-value"></label><span class="default_value">{&#39;auction&#39;: &#39;markout.auction.report&#39;, &#39;microstructure&#39;: &#39;markout.lob.report&#39;, &#39;arena&#39;: &#39;markout.games.report&#39;, &#39;options&#39;: &#39;markout.options.report&#39;, &#39;contest&#39;: &#39;<a href="decision/contest.html">markout.decision.contest</a>&#39;, &#39;vol&#39;: &#39;markout.vol.report&#39;, &#39;many-days&#39;: &#39;<a href="lob/multiday.html">markout.lob.multiday</a>&#39;}</span>
+            <label class="view-value-button pdoc-button" for="REPORTS-view-value"></label><span class="default_value">{&#39;auction&#39;: &#39;markout.auction.report&#39;, &#39;microstructure&#39;: &#39;markout.lob.report&#39;, &#39;arena&#39;: &#39;markout.games.report&#39;, &#39;options&#39;: &#39;markout.options.report&#39;, &#39;contest&#39;: &#39;<a href="decision/contest.html">markout.decision.contest</a>&#39;, &#39;vol&#39;: &#39;markout.vol.report&#39;, &#39;many-days&#39;: &#39;<a href="lob/multiday.html">markout.lob.multiday</a>&#39;, &#39;real-orders&#39;: &#39;<a href="lob/real_orders.html">markout.lob.real_orders</a>&#39;, &#39;labels&#39;: &#39;<a href="learn/study.html">markout.learn.study</a>&#39;, &#39;exchange&#39;: &#39;<a href="lob/exchange.html">markout.lob.exchange</a>&#39;}</span>
 
         
     </div>
@@ -140,6 +148,32 @@ markout desk serve --paper                   the Predictions Cup desk (same as p
         
     </div>
     <a class="headerlink" href="#cmd_fills"></a>
+    
+    
+
+                </section>
+                <section id="cmd_haircut">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">cmd_haircut</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">a</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#cmd_haircut"></a>
+    
+    
+
+                </section>
+                <section id="cmd_mcp">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">cmd_mcp</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">a</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#cmd_mcp"></a>
     
     
 

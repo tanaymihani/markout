@@ -13,6 +13,7 @@ import sys
 from markout import plotting as mp
 from markout import replications, results
 from markout.paths import FIGURES, REPORTS, ROOT
+from markout.reporting import join
 from markout.site import DESK_URL
 
 
@@ -138,15 +139,50 @@ def results_section() -> list[str]:
             _fig("i_l2_error", "Fill-probability and markout errors of an L2-only backtest, by stock"),
             "",
         ]
-    b = results.load("cpp_bench")
+    real = _read("09_real_orders")
+    if real:
+        out += [
+            "**09 · Checked against real orders.** The parts above fill orders nobody sent. Do the fill models agree "
+            "with orders that existed? " + _answer(real),
+            "",
+            _fig("j_real_orders", "Share of real fills each fill model reproduces, all stocks and by stock"),
+            "",
+        ]
+    labels = _read("10_labels")
+    if labels:
+        out += [
+            "**10 · Which fills should a model learn from?** A model that decides when to post learns from simulated "
+            "fills. What does it make of their errors? " + _answer(labels),
+            "",
+            _fig("k_promise", "By stock: what the touch backtest promised LightGBM and what the real queue paid"),
+            "",
+        ]
+    whole = _read("11_whole_exchange")
+    if whole:
+        out += [
+            "**11 · The whole exchange.** Is the gap a property of the market, or of the ten stocks I picked? "
+            + _answer(whole),
+            "",
+            _fig("l_pays", "Stocks in which the average fill gains, against the rebate, by fill model"),
+            "",
+        ]
+    b, ex = results.load("cpp_bench"), results.load("whole_exchange")
     if b:
         out += [
             (
                 f"**C++.** The order-book replay and queue simulator from part 02 is sequential and keeps state, "
-                f"so it was the one piece worth porting. `cpp/queue_sim.cpp` (C++17 with pybind11) runs "
+                f"so it was the first piece worth porting. `cpp/queue_sim.cpp` (C++17 with pybind11) runs "
                 f"{b['speedup_min']:.0f}–{b['speedup_max']:.0f}× faster than the Python version and gives "
                 f"{'identical output' if b['all_identical'] else 'different output (see report 02)'}, checked on "
                 "all five stocks and on randomized event streams."
+                + (
+                    " The feed handler of part 11 (`cpp/itch.hpp`, `cpp/market.cpp`) reads a raw NASDAQ day, "
+                    f"{ex['meta']['messages'] / len(ex['meta']['days']) / 1e6:.0f} million messages on average, and follows "
+                    f"{ex['meta']['orders'] / len(ex['meta']['days']) / 1e6:.0f} million orders through every book in "
+                    f"{min(ex['meta']['seconds']):.0f} to {max(ex['meta']['seconds']):.0f} s."
+                    if ex
+                    else ""
+                )
             ),
             "",
             _fig("g_throughput", "C++ against Python throughput"),
@@ -250,6 +286,47 @@ def brief() -> list[str]:
             f"sees aggregated depth {'overstates' if l2p['dp_fill_pp']['mean'] > 0 else 'understates'} the fill "
             f"rate by {abs(l2p['dp_fill_pp']['mean']):.1f} points on average."
         )
+    ro = results.load("real_orders")
+    if ro:
+        exact = {k: 100 * r["exact"]["mean"] for k, r in ro["real"].items()}
+        out.append(
+            f"**Checked against real orders.** I put a copy in front of {ro['meta']['tested'] / 1e6:.1f} million real "
+            f"orders and compared fates. When the real order traded, the simulated queue filled the copy for the same "
+            f"shares at the same moment {exact['fifo']:.0f}% of the time, a touch-fill backtest "
+            f"{exact['touch']:.0f}%. With aggregated depth only, the usual pro-rata guess gets {exact['n=1']:.0f}%. "
+            f"A [published rule](https://arxiv.org/abs/2612.36065) that matches each cancel to an earlier addition of the "
+            f"same size gets {exact['size=0.025/0.953']:.0f}%, and keeping the whole queue and its age in mind brings that to "
+            f"{exact['tau=0.1']:.0f}%."
+        )
+    lb = results.load("labels")
+    if lb:
+        a, q, per = lb["models"]["trees/touch"], lb["models"]["trees/fifo"], lb["per_share"]
+        out.append(
+            f"**What a model learns from.** Trained on touch fills, LightGBM posts {100 * a['posted']['mean']:.0f}% of "
+            f"all orders; its own backtest promises {a['promise']['mean']:+.3f} bps per possible order and the real "
+            f"queue pays {a['queue']['mean']:+.3f}. Trained on the real queue it stays out "
+            f"({100 * q['posted']['mean']:.1f}% posted). {100 * lb['mistakes']['only']['mean']:.0f}% of the orders fill only "
+            f"under touch, and those are the winners ({per['invented']['mean']:+.1f} bps a fill, against "
+            f"{per['real']['mean']:+.1f} for a real one), so the model learns from trades that never happened. Most of the "
+            f"loss is one stock, {lb['meta']['worst']}; with a maker rebate it "
+            f"spreads to {join(lb['meta']['worst_paid'])}. A PyTorch network that reads the raw order flow "
+            "decided no better than LightGBM."
+        )
+    ex = results.load("whole_exchange")
+    if ex:
+        gap, fix = ex["gap"], ex["correction"]
+        level, slope = fix["coefficients"][fix["best_form"]]
+        at = gap["pays"]["rebate_cents"].index(0.2)
+        cut = 1 - fix["test"][fix["best_form"]]["median_half_spreads"] / fix["test"]["touch"]["median_half_spreads"]
+        out.append(
+            f"**The whole exchange.** The same orders in everything NASDAQ traded on those days, {ex['meta']['orders'] / 1e6:.0f} "
+            f"million of them. In all {gap['stocks']:,} stocks that were active enough to measure, touch fills flatter a resting "
+            f"order, by about a quarter of the half-spread. With a maker rebate of 0.2 cents a share they find "
+            f"{gap['pays']['touch'][at]} stocks where the average fill gains; in the queue there "
+            f"{'is' if gap['pays']['fifo'][at] == 1 else 'are'} {gap['pays']['fifo'][at]}. A correction that needs no order ids, "
+            f"{1 - slope:.2f} × the touch markout minus {level:.2f} × the half-spread, cuts the error by {100 * cut:.0f}% on stocks "
+            "and days it had not seen."
+        )
     ar = results.load("arena")
     if ar:
         k = {r["K"]: r for r in ar["arena"]["k_sweep"]}
@@ -277,6 +354,13 @@ def brief() -> list[str]:
             text += (
                 f" Selling delta-hedged straddles instead of variance cuts the worst month from {-vs:.0f} to "
                 f"{-st:.0f} per $1 of vega, though at-the-money options carry less of the premium."
+            )
+        one = v.get("one_calendar")
+        if one and not any(r["gain"] and r["gain"]["lo"] > 0 for r in v["rules"]):
+            rng = one["first_best_range"]
+            text += (
+                f" No timing rule is shown to help: sold on one monthly calendar, the rule that looked best scores a "
+                f"Sharpe of {rng['lo']:.2f} to {rng['hi']:.2f} depending only on the day the calendar starts."
             )
         out.append(text)
     c = (results.load("predictions_cup") or {}).get("contest")
@@ -326,6 +410,7 @@ def replications_section() -> list[str]:
 def build() -> str:
     a = results.load("auction") or {}
     times = (a.get("holdout") or {}).get("accessed")
+    ro, lb, ex = (results.load(k) for k in ("real_orders", "labels", "whole_exchange"))
     lines = [
         "# Markout",
         "",
@@ -343,7 +428,7 @@ def build() -> str:
             "market data where I could get it."
         ),
         "",
-        "**Live labs:** [tanaymihani.github.io/markout](https://tanaymihani.github.io/markout/) has four "
+        "**Live labs:** [tanaymihani.github.io/markout](https://tanaymihani.github.io/markout/) has five "
         f"interactive labs, a market-making game and the [trading desk]({DESK_URL}), all running in the browser.",
         "",
         (
@@ -395,10 +480,28 @@ def build() -> str:
             "| [08 L2 and latency](reports/08_l2_and_latency.md) | How wrong is a backtest that only sees aggregated "
             "depth, and what does latency cost? | The days of 07 |"
         ),
+        (
+            "| [09 Real orders](reports/09_real_orders.md) | Do the fill models agree with what happened to real "
+            "orders, and what is the best guess without order ids? | The days of 07"
+            + (f": {ro['meta']['joined'] / 1e6:.1f} million orders that joined the best quote" if ro else "")
+            + " |"
+        ),
+        (
+            "| [10 Labels](reports/10_labels.md) | Which simulator's fills should a model learn from, and does a neural "
+            "network on raw order flow beat LightGBM? | The days of 07"
+            + (f": {lb['meta']['orders']:,} possible orders" if lb else "")
+            + " |"
+        ),
+        (
+            "| [11 The whole exchange](reports/11_whole_exchange.md) | How big is the fill gap in every stock, what does it "
+            "spoil, and can a backtest without order ids correct for it? | The days of 07, every stock"
+            + (f": {ex['meta']['orders'] / 1e6:.0f} million hypothetical orders" if ex else "")
+            + " |"
+        ),
         "",
         (
-            "There is also a trading desk for SIG's Predictions Cup, and a C++ version of the order-book replay "
-            "from part 02."
+            "There is also a trading desk for SIG's Predictions Cup, a C++ version of the order-book replay from part 02, and "
+            "a C++ simulator that reads the raw exchange feed and rests orders in every stock at once."
         ),
         "",
     ]
@@ -428,7 +531,7 @@ def build() -> str:
         ),
         (
             "- `make report` regenerates every report and figure from fixed seeds, so the numbers in the text are "
-            "never typed by hand."
+            "never typed by hand. (Reports 10 and 11 need their long runs first: `make labels` and `make exchange`.)"
         ),
         "",
         *replications_section(),
@@ -444,7 +547,16 @@ def build() -> str:
         "markout sharpe pnl.csv --trials 50 --sr-var 0.0009   # bootstrap CI, PSR and the Deflated Sharpe",
         "markout pbo trials.csv --index date                  # probability of backtest overfitting",
         "markout kelly --p 0.62 --price 0.55 --fraction 0.5",
+        "markout haircut --touch 0.5 --half-spread 3          # what a touch-fill markout is worth in the queue (report 11)",
+        "markout mcp                                          # the fill simulator as a local tool server",
         "```",
+        "",
+        (
+            "`markout mcp` serves the simulator to any client that speaks the Model Context Protocol (it needs the `mcp` extra). "
+            "Its tools take a rule such as `imbalance > 0.5 and spread_ticks <= 2`, rest the orders it picks on recorded days and "
+            "say what they earned under all four fill models, with intervals and a count of the results seen so far. Rules are "
+            "parsed and never executed, and the server only reads."
+        ),
         "",
         (
             "[USAGE.md](USAGE.md) covers the command line and the Python API (fill simulation, the Deflated Sharpe, PBO, "
@@ -460,9 +572,11 @@ def build() -> str:
         "make lobster     # LOBSTER sample day (5 stocks, 10 levels)",
         "make optiver     # Optiver data (needs a Kaggle login and the competition rules accepted)",
         "make vol         # S&P 500 and VIX history for report 06",
-        "make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 and 08",
+        "make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 11",
         "make cpp         # C++ extension (optional; there is a pure-Python fallback)",
         "make test",
+        "make labels      # train the models of report 10 (optional; needs the nn extra)",
+        "make exchange    # rest orders in every stock of the ten raw days, for report 11 (about ten minutes)",
         "make report      # regenerate every report, figure and results file",
         "make demo        # the desk's offline demo",
         "make desk        # the desk on a paper contest, http://127.0.0.1:8765",
@@ -482,13 +596,15 @@ def build() -> str:
         "```bash",
         "make check       # what CI runs: ruff, mypy, the tests and the browser tests",
         "make cov         # coverage report (htmlcov/)",
+        "make sanitize    # the C++ code on random and broken input under the address and undefined-behavior sanitizers",
         "make lock        # re-resolve requirements.lock after changing dependencies",
         "pre-commit install",
         "```",
         "",
         (
             "CI installs the exact versions in `requirements.lock` and runs lint, types, the tests with a coverage "
-            "floor, browser tests in Chrome and a smoke test of the desk's container; CodeQL scans the code. "
+            "floor, the C++ code under sanitizers, browser tests in Chrome and a smoke test of the desk's container; CodeQL "
+            "scans the code. "
             "[ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces fit together and how each is tested, and "
             "[CHANGELOG.md](CHANGELOG.md) lists the releases."
         ),
@@ -500,13 +616,14 @@ def build() -> str:
         "src/markout/backtest/    costs, decision rule, sizing, daily PnL",
         "src/markout/decision/    calibration, value of information, Kelly, contest study, journal",
         "src/markout/evaluation/  trial registry, Deflated Sharpe, PBO, bootstrap, holdout guard, Diebold–Mariano",
-        "src/markout/lob/         LOBSTER parser, order-flow imbalance, fill simulator, markouts, report 02",
+        "src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09 and 11",
+        "src/markout/learn/       models that decide when to post, trained on four kinds of fills, report 10",
         "src/markout/games/       Glosten–Milgrom, Kyle, market-making arena, Kuhn CFR, card game, report 03",
         "src/markout/options/     Black–Scholes, delta hedging, SPY smile, report 04",
         "src/markout/vol/         S&P 500 / VIX data, variance risk premium, HAR forecast, sizing, hedged straddles, report 06",
         "src/markout/cup/         Predictions Cup desk: sources, matcher, estimates, sizing, paper exchange, local and hosted desk",
-        "src/markout/cli.py       the markout command",
-        "cpp/                     C++17 queue simulator and pybind11 bindings",
+        "src/markout/cli.py       the markout command; server.py: the local tool server",
+        "cpp/                     C++17: queue simulator, ITCH feed handler, whole-market simulator, stress test, pybind11 bindings",
         "reports/                 generated reports, figures (light and dark) and results",
         "docs/                    the site (GitHub Pages), the desk in the browser (docs/desk/), the API reference",
         "deploy/                  the hosted desk's pinned requirements and Hugging Face Space card",

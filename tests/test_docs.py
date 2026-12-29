@@ -14,6 +14,7 @@ def test_site_is_up_to_date():
     fresh = BUILT.sub("Built <month>.", site.render())
     page = BUILT.sub("Built <month>.", (ROOT / "docs" / "index.html").read_text())
     assert fresh == page, "docs/index.html is out of date: run `markout site`"
+    assert site.stocks_script() == (ROOT / "docs" / "js" / "stocks.js").read_text(), "run `markout site`"
 
 
 def test_desk_page_is_up_to_date():

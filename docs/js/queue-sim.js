@@ -13,7 +13,7 @@
 // queue ahead of us is used up, or when the level is swept. Our order never affects the
 // market, as in the replay study. The markout is side * (mid 10 s after the fill - price),
 // in ticks. The defaults were tuned on a small grid so that this toy model roughly reproduces
-// INTC's measured fill rates and 10 s markouts on 21 June 2012 (touch 68%, +0.09; FIFO 48%, -0.44).
+// INTC's measured fill rates and 10 s markouts on 21 June 2012 (touch 68%, +0.09; FIFO 48%, -0.45).
 
 (function (root) {
   "use strict";

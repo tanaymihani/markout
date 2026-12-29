@@ -3,6 +3,7 @@
 //   costCurve   <- reports/results/auction_daily_research.csv (same trades, costs scaled)
 //   wealthPath  <- markout.vol.strategy.wealth_path (ruin is absorbing)
 //   kellyExact  <- markout.vol.strategy.kelly_exact (grid search of mean log growth)
+//   inTheQueue  <- markout.lob.haircut.haircut (what a touch-fill markout would be in the queue)
 
 (function (root) {
   "use strict";
@@ -49,5 +50,13 @@
     return { vStar: best.v, growth: best.g, vMax: vmax, vContinuous: vr > 0 ? mean(pnl) / vr : null };
   }
 
-  root.MarkoutMath = { mean, variance, sharpe, costCurve, wealthPath, maxDrawdown, kellyExact };
+  // From the average markout of touch fills and the average half-spread, in the same unit. Nine in ten
+  // stock-days lie between low and high, but not when touch fills claim a lot: then the rule is too kind.
+  // rule: {level, slope, range: [low, high], tooGood}, from haircut.py.
+  function inTheQueue(touch, half, rule) {
+    const best = (1 - rule.slope) * touch - rule.level * half;
+    return { markout: best, low: best - rule.range[1] * half, high: best - rule.range[0] * half, tooGood: touch > rule.tooGood * half };
+  }
+
+  root.MarkoutMath = { mean, variance, sharpe, costCurve, wealthPath, maxDrawdown, kellyExact, inTheQueue };
 })(typeof window !== "undefined" ? window : globalThis);

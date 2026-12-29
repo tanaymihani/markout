@@ -39,6 +39,9 @@
                     <a class="variable" href="#FLUSH_ROWS">FLUSH_ROWS</a>
             </li>
             <li>
+                    <a class="variable" href="#COLUMNS">COLUMNS</a>
+            </li>
+            <li>
                     <a class="variable" href="#HEAD">HEAD</a>
             </li>
             <li>
@@ -102,6 +105,9 @@
                                 <a class="variable" href="#Stats.executions">executions</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Stats.improved">improved</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Stats.cancels">cancels</a>
                         </li>
                         <li>
@@ -150,7 +156,7 @@
                                 <a class="variable" href="#TickerBook.book">book</a>
                         </li>
                         <li>
-                                <a class="variable" href="#TickerBook.out_dir">out_dir</a>
+                                <a class="variable" href="#TickerBook.writer">writer</a>
                         </li>
                         <li>
                                 <a class="function" href="#TickerBook.snapshot">snapshot</a>
@@ -192,7 +198,31 @@
 
             </li>
             <li>
+                    <a class="class" href="#Writer">Writer</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Writer.__init__">Writer</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Writer.names">names</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Writer.write">write</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Writer.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="function" href="#feed">feed</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_ahead">read_ahead</a>
+            </li>
+            <li>
+                    <a class="function" href="#cpp_available">cpp_available</a>
             </li>
             <li>
                     <a class="function" href="#parse">parse</a>
@@ -208,6 +238,9 @@
             </li>
             <li>
                     <a class="variable" href="#REF">REF</a>
+            </li>
+            <li>
+                    <a class="variable" href="#AUDIT">AUDIT</a>
             </li>
             <li>
                     <a class="function" href="#audit">audit</a>
@@ -230,7 +263,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -259,7 +292,7 @@ after it. The fill simulator, the markouts and <code>lobster.check_consistency</
     X     partial cancel              2 cancel
     D     delete                      3 delete
     E     execution                   4 execute (visible)
-    C     execution with price        4, at the resting order's limit price (where the depth changes)
+    C     execution with price        4 at the displayed price, otherwise see below
     U     replace                     3 delete of the old order, then 1 submit of the new one
                                         (a replaced order loses its place in the queue)
     P     execution of a hidden order 5 (NASDAQ reports the side as 'B' for these since 2014)
@@ -267,9 +300,20 @@ after it. The fill simulator, the markouts and <code>lobster.check_consistency</
     H     trading action              7, price -1 halt, 0 quotation only or paused, 1 resume
 Events before 09:30 and after 16:00 only update the book.</p>
 
+<p>An order can rank at a better price than it shows: one that would lock another market is displayed a tick
+away from its limit. Message C then gives the price it really traded at. Nothing traded at the displayed
+price, so such an execution becomes two rows: a trade at the real price (type 5, with the order's id), and
+the order leaving the level where it was displayed (type 2 or 3, marked in the extra column <code>improved</code>).
+If the message is not printable, the feed reports the same trade through another message, the other
+order's or the cross, and only the second row is written. In ten sample days this is 1.5% of all executions.</p>
+
 <p>Correctness check: every execution, cancel, delete and replace must name an order added earlier
 the same day (books start empty every morning). <code><a href="#Stats.unmatched">Stats.unmatched</a></code> counts those that don't; a
 correct parse of a full day has none.</p>
+
+<p>There are two engines. <code><a href="#parse">parse</a></code> below is the readable reference; a day takes it two to three and a half
+minutes. <code>cpp/itch.hpp</code> writes the same rows in half a minute to a minute, and keeps the books of every
+stock on the way (<code><a href="market.html">markout.lob.market</a></code> uses that). <code><a href="#convert">convert</a></code> and <code><a href="#audit">audit</a></code> take it when it is built.</p>
 
 <pre><code>python -m <a href="">markout.lob.itch</a> data/raw/itch/01302019.NASDAQ_ITCH50.gz --tickers AAPL,MSFT
 </code></pre>
@@ -311,6 +355,18 @@ correct parse of a full day has none.</p>
         
     </div>
     <a class="headerlink" href="#FLUSH_ROWS"></a>
+    
+    
+
+                </section>
+                <section id="COLUMNS">
+                    <div class="attr variable">
+            <span class="name">COLUMNS</span>        =
+<span class="default_value">(&#39;time&#39;, &#39;type&#39;, &#39;order_id&#39;, &#39;size&#39;, &#39;price&#39;, &#39;direction&#39;, &#39;improved&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#COLUMNS"></a>
     
     
 
@@ -488,7 +544,7 @@ correct parse of a full day has none.</p>
                             <div id="Stats.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Stats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locate</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>,</span><span class="param">	<span class="n">itch_messages</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">rows</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">adds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">executions</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">cancels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">deletes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">replaces</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">hidden</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">crosses</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">unmatched</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+        <span class="name">Stats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locate</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>,</span><span class="param">	<span class="n">itch_messages</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">rows</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">adds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">executions</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">improved</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">cancels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">deletes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">replaces</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">hidden</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">crosses</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">unmatched</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -564,6 +620,18 @@ correct parse of a full day has none.</p>
         
     </div>
     <a class="headerlink" href="#Stats.executions"></a>
+    
+    
+
+                            </div>
+                            <div id="Stats.improved" class="classattr">
+                                <div class="attr variable">
+            <span class="name">improved</span><span class="annotation">: int</span>        =
+<span class="default_value">0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Stats.improved"></a>
     
     
 
@@ -743,13 +811,13 @@ correct parse of a full day has none.</p>
     
 
                             </div>
-                            <div id="TickerBook.out_dir" class="classattr">
+                            <div id="TickerBook.writer" class="classattr">
                                 <div class="attr variable">
-            <span class="name">out_dir</span>
+            <span class="name">writer</span>
 
         
     </div>
-    <a class="headerlink" href="#TickerBook.out_dir"></a>
+    <a class="headerlink" href="#TickerBook.writer"></a>
     
     
 
@@ -784,13 +852,15 @@ correct parse of a full day has none.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">execute</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">ts</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">ref</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">shares</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">execute</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">ts</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">ref</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">shares</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">kind</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">printable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#TickerBook.execute"></a>
     
-    
+            <div class="docstring"><p>An execution at the displayed price, or at the price <code>at</code> of message C.</p>
+</div>
+
 
                             </div>
                             <div id="TickerBook.cancel" class="classattr">
@@ -913,11 +983,75 @@ correct parse of a full day has none.</p>
 
                             </div>
                 </section>
+                <section id="Writer">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Writer</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Writer"></a>
+    
+            <div class="docstring"><p>The two Parquet files of a stock's day, written in batches so that memory stays small.</p>
+</div>
+
+
+                            <div id="Writer.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Writer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">out_dir</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>, </span><span class="param"><span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">levels</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Writer.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Writer.names" class="classattr">
+                                <div class="attr variable">
+            <span class="name">names</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Writer.names"></a>
+    
+    
+
+                            </div>
+                            <div id="Writer.write" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">write</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">cols</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span>, </span><span class="param"><span class="n">book</span><span class="p">:</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Writer.write"></a>
+    
+    
+
+                            </div>
+                            <div id="Writer.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Writer.close"></a>
+    
+    
+
+                            </div>
+                </section>
                 <section id="feed">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">feed</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span></span><span class="return-annotation">):</span></span>
+        <span class="name">feed</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span></span><span class="return-annotation">) -> <span class="n">Iterator</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -926,6 +1060,36 @@ correct parse of a full day has none.</p>
             <div class="docstring"><p>Decompressed chunks of a gzipped ITCH file (gzip runs in its own process, in parallel).</p>
 </div>
 
+
+                </section>
+                <section id="read_ahead">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_ahead</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">chunks</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>, </span><span class="param"><span class="n">depth</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span></span><span class="return-annotation">) -> <span class="n">Iterator</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_ahead"></a>
+    
+            <div class="docstring"><p>The same chunks, fetched by a thread, so the next one decompresses while the last one is worked on.</p>
+
+<p>An error of the source surfaces here, and the thread ends when the reader stops early.</p>
+</div>
+
+
+                </section>
+                <section id="cpp_available">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">cpp_available</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#cpp_available"></a>
+    
+    
 
                 </section>
                 <section id="parse">
@@ -938,7 +1102,7 @@ correct parse of a full day has none.</p>
     </div>
     <a class="headerlink" href="#parse"></a>
     
-            <div class="docstring"><p>Run the feed through one book per ticker. Returns ({ticker: TickerBook}, day stats).</p>
+            <div class="docstring"><p>The reference: run the feed through one book per ticker. Returns ({ticker: TickerBook}, day stats).</p>
 </div>
 
 
@@ -991,11 +1155,24 @@ correct parse of a full day has none.</p>
     
 
                 </section>
+                <section id="AUDIT">
+                    <div class="attr variable">
+            <span class="name">AUDIT</span>        =
+<input id="AUDIT-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="AUDIT-view-value"></label><span class="default_value">(&#39;itch_messages&#39;, &#39;by_type&#39;, &#39;unmatched&#39;, &#39;orders_left_at_end&#39;, &#39;peak_live_orders&#39;, &#39;seconds&#39;, &#39;messages_per_s&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AUDIT"></a>
+    
+    
+
+                </section>
                 <section id="audit">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">audit</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">chunks</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
+        <span class="name">audit</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">chunks</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span>, </span><span class="param"><span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
 
         
     </div>
@@ -1057,7 +1234,7 @@ order that was added (A, F, or a replace) earlier and still has shares left.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">convert</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">tickers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">levels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span>,</span><span class="param">	<span class="n">out_root</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">=</span> <span class="n">PosixPath</span><span class="p">(</span><span class="s1">'./data/processed/itch'</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
+        <span class="name">convert</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">tickers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">levels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span>,</span><span class="param">	<span class="n">out_root</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">=</span> <span class="n">PosixPath</span><span class="p">(</span><span class="s1">'./data/processed/itch'</span><span class="p">)</span>,</span><span class="param">	<span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
 
         
     </div>

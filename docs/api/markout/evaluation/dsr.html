@@ -46,6 +46,9 @@
                     <a class="function" href="#sharpe">sharpe</a>
             </li>
             <li>
+                    <a class="function" href="#sharpe_se">sharpe_se</a>
+            </li>
+            <li>
                     <a class="function" href="#psr">psr</a>
             </li>
             <li>
@@ -57,7 +60,7 @@
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -153,6 +156,23 @@ that stops trading out of sample must count as a flop, not silently drop out;</l
 
 <p>To annualize a daily Sharpe for display, multiply by sqrt(252), but never feed an
 annualized value back into <code><a href="#psr">psr</a></code> or <code><a href="#deflated_sharpe">deflated_sharpe</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="sharpe_se">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sharpe_se</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">sr</span><span class="p">:</span> <span class="nb">float</span>, </span><span class="param"><span class="n">T</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">skew</span><span class="p">:</span> <span class="nb">float</span>, </span><span class="param"><span class="n">kurt</span><span class="p">:</span> <span class="nb">float</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sharpe_se"></a>
+    
+            <div class="docstring"><p>Standard error of the sample Sharpe ratio of T independent returns that need not be normal (Mertens 2002).</p>
+
+<p>sqrt( (1 - g3*SR + (g4 - 1)/4 * SR^2) / (T - 1) ), per period; <code><a href="#psr">psr</a></code> explains the inputs and the errors.</p>
 </div>
 
 

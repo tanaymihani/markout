@@ -111,8 +111,48 @@
   </div>
 </section>
 
+<section class="lab" id="lab-stocks">
+  <p class="eyebrow">Lab 3 · ten full NASDAQ days</p>
+  <h2>Look up any NASDAQ stock</h2>
+  <p>I replayed <span data-k="x_days"></span> full days of NASDAQ messages with <span data-k="x_orders"></span>
+  hypothetical orders, in every stock at once. Each dot is one of the <span data-k="x_stocks"></span> stocks that traded
+  enough to measure. If touch fills told the truth, the dots would lie on the dashed line. All of them lie below it: a
+  real queue pays less than the backtest says, in every stock.</p>
+  <div class="panel">
+    <div class="lookup">
+      <input type="search" id="s-symbol" list="s-list" placeholder="Type a ticker" aria-label="Ticker"
+        autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8">
+      <datalist id="s-list"></datalist>
+      <div class="seg" id="s-picks" role="group" aria-label="Examples"></div>
+    </div>
+    <p class="readout" id="s-about" aria-live="polite"></p>
+    <div class="results-row">
+      <div class="stat"><span class="who">Touch-fill backtest</span><b id="s-touch"></b><span>average markout, 10 s after a fill</span></div>
+      <div class="stat"><span class="who">Real queue (FIFO)</span><b id="s-fifo"></b><span id="s-fifo-ci"></span></div>
+      <div class="stat"><span class="who">Queue guessed from the depth (L2)</span><b id="s-l2"></b><span>for data without order ids</span></div>
+    </div>
+    <div id="s-chart"></div>
+    <h3>Only have touch fills? Take this off</h3>
+    <p class="small">The solid line is a rule for backtests without queue data:
+    <b><span data-k="x_rule"></span></b>. I fitted it on half of the stocks and five days and tested it once, on the other
+    half and five later days. The typical error fell from <span data-k="x_err_touch"></span> to
+    <span data-k="x_err_rule"></span> half-spreads; taking off a flat 0.3 half-spreads gave
+    <span data-k="x_err_flat"></span>. Try it on your own backtest:</p>
+    <div class="controls">
+      <label>Touch-fill markout, bps <input type="number" id="s-in-touch" step="0.05"></label>
+      <label>Average half-spread, bps <input type="number" id="s-in-half" step="0.05" min="0"></label>
+    </div>
+    <p class="readout" id="s-out" aria-live="polite"></p>
+  </div>
+  <p class="note">A markout is what a filled order has gained or lost some time later, here after 10 seconds, against the
+  middle of the quote. The half-spread is the most a resting order can hope to earn. The rule is for averages over many
+  orders of about a hundred shares at the best price, not for single trades, and not for a strategy that picked its
+  moments with touch fills. The solid line ends where it stops working: further right, where touch fills claim the most,
+  the queue pays less than the rule says. Tickers are those of 2019 to 2021.</p>
+</section>
+
 <section class="lab" id="lab-auction">
-  <p class="eyebrow">Lab 3 · Optiver closing-auction data</p>
+  <p class="eyebrow">Lab 4 · Optiver closing-auction data</p>
   <h2>How wide is the edge?</h2>
   <p>A LightGBM model of the NASDAQ closing auction (Optiver's Kaggle data, 200 stocks) beats a per-stock baseline on
   every out-of-sample day. Traded net of the spread and fees, it earns an annualized Sharpe ratio of
@@ -134,9 +174,9 @@
 </section>
 
 <section class="lab" id="lab-kelly">
-  <p class="eyebrow">Lab 4 · S&amp;P 500 and VIX, 1993 to 2026</p>
+  <p class="eyebrow">Lab 5 · S&amp;P 500 and VIX, 1993 to 2026</p>
   <h2>How big should the bet be?</h2>
-  <p>Selling one month of S&amp;P&nbsp;500 variance at a time collects a premium most months and loses heavily in a
+  <p>Selling S&amp;P&nbsp;500 variance, a little at every close, collects a premium most months and loses heavily in a
   crash. Choose a position size, in dollars of exposure (vega) per $100 of capital, and see what it did.</p>
   <div class="panel">
     <label class="slider wide">Position size <output id="k-size-out"></output>
@@ -156,7 +196,7 @@
 </section>
 
 <section class="lab" id="lab-game">
-  <p class="eyebrow">Lab 5 · game</p>
+  <p class="eyebrow">Lab 6 · game</p>
   <h2>Make a market on five hidden cards</h2>
   <p>Five cards are dealt face down (A = 1 to K = 13). Quote a bid and an ask on their sum, at most four apart. Three
   bots trade against you each round: some know one hidden card and only trade when your quote is wrong, the rest trade
@@ -205,23 +245,26 @@
   <div class="about-grid">
     <div><h3>What it does</h3><p>Markout asks one question at every stage of a trading idea: how much of the edge is
     real? It covers a machine-learning forecast of the NASDAQ closing auction, an order-by-order replay of NASDAQ
-    queues, game-theory models of competing market makers, options hedging, the S&amp;P&nbsp;500 volatility premium,
+    queues, first in a few stocks and then in all of them, game-theory models of competing market makers, options hedging, the S&amp;P&nbsp;500 volatility premium,
     and a trading desk for SIG's Predictions Cup.</p></div>
     <div><h3>How I built it</h3><p>The research is in Python, with walk-forward validation, a log of every variant
     tried, deflated Sharpe ratios and a holdout that can only be opened once. The order-book replay is written in
-    C++17 with pybind11 bindings and is bit-identical to the Python reference. This site is plain HTML, CSS and
+    C++17 with pybind11 bindings and is bit-identical to the Python reference. A C++ feed handler rebuilds the book of
+    every NASDAQ stock from the raw messages, up to 460 million a day, in about a minute. This site is plain HTML, CSS and
     JavaScript; the browser versions of the simulations are tested against the Python code. The desk also runs in
     your browser: Pyodide (Python compiled to WebAssembly) runs its own Python code in the tab, with a private
     paper-trading sandbox for every visitor, and a Docker version serves the same sandboxes from one server. CI checks
     types, coverage, a real browser and the container on every push.</p></div>
     <div><h3>Challenges</h3><p>Getting fills right. An early pessimistic fill model filled more orders than the
-    realistic one, which forced a rewrite and a test that the three models nest order by order. Keeping evaluation
-    honest was the other: because every variant is logged, the final numbers account for the whole search.</p></div>
+    realistic one, which forced a rewrite and a test that the three models nest order by order. Later a check against
+    1.2 million real orders showed that my data converter had put some trades at the wrong price, so I fixed it and ran
+    every fill study again. Keeping evaluation honest was the other: because every variant is logged, the final numbers
+    account for the whole search.</p></div>
     <div><h3>What I learned</h3><p>A prediction and a profit are different things. Queue imbalance predicts the next
     price move, but the fills a real queue gives you are the ones you didn't want. And sizing a fat-tailed bet needs
     the actual distribution of outcomes, not just its mean and variance.</p></div>
-    <div><h3>What's next</h3><p>More recent NASDAQ days, hidden orders and market impact in the fill models, and a
-    second version of the paper with the ten ITCH days.</p></div>
+    <div><h3>What's next</h3><p>More recent NASDAQ days, market impact in the fill models, and a second version of
+    the paper with the ten ITCH days.</p></div>
     <div><h3>Built with</h3><p class="tags">{{built_with}}</p></div>
   </div>
 </section>
@@ -237,6 +280,7 @@
 <script src="js/charts.js"></script>
 <script src="js/queue-sim.js"></script>
 <script src="js/lab-math.js"></script>
+<script src="js/stocks.js"></script>
 <script src="js/lab.js"></script>
 <script src="game.js"></script>
 </body>

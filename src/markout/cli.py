@@ -4,12 +4,14 @@
     markout fills MESSAGES.csv BOOK.csv          queue-position fills and markouts for any LOBSTER day
     markout fills --ticker INTC                  ... or one of the bundled sample days (make lobster)
     markout fills --ticker INTC --date 2019-01-30   ... or a NASDAQ ITCH day (python -m markout.lob.itch)
+    markout haircut --touch 0.5 --half-spread 3  what a touch-fill markout is worth in the queue (report 11)
     markout sharpe pnl.csv --trials 40 --sr-var 0.0004
                                                  Sharpe with a bootstrap CI, PSR and the Deflated Sharpe
     markout pbo trials.csv                       probability of backtest overfitting (CSCV)
     markout kelly --p 0.62 --price 0.55          Kelly stake for a binary contract
     markout report microstructure                regenerate one report (or `all`)
     markout site | markout readme                rebuild docs/index.html or README.md from the results
+    markout mcp                                  the fill simulator as a local tool server (Model Context Protocol)
     markout desk serve --paper                   the Predictions Cup desk (same as python -m markout.cup)
 
 Commands that compute something print a table, or JSON with --json.
@@ -33,6 +35,9 @@ REPORTS = {
     "contest": "markout.decision.contest",
     "vol": "markout.vol.report",
     "many-days": "markout.lob.multiday",  # reports 07 and 08
+    "real-orders": "markout.lob.real_orders",  # report 09
+    "labels": "markout.learn.study",  # report 10
+    "exchange": "markout.lob.exchange",  # report 11
 }
 
 
@@ -179,6 +184,47 @@ def cmd_fills(a) -> int:
     if a.out:
         print(f"per-order rows written to {a.out}")
     return 0
+
+
+def cmd_haircut(a) -> int:
+    from markout.lob.haircut import KEPT, haircut
+
+    try:
+        q = haircut(a.touch, a.half_spread)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    out = {
+        "touch_markout_bps": a.touch,
+        "half_spread_bps": a.half_spread,
+        "queue_markout_bps": q.markout,
+        "nine_in_ten_bps": [q.low, q.high],
+        "too_good": q.too_good,
+        "shares_kept": KEPT,
+    }
+    rows = [
+        ("touch fills report (bps)", a.touch),
+        ("in the queue, about (bps)", q.markout),
+        ("nine in ten stock-days", f"{q.low:+.3g} to {q.high:+.3g}"),
+        ("shares that still fill, about", f"{KEPT:.0%}"),
+    ]
+    _emit(out, a.json, rows)
+    if not a.json:
+        if q.too_good:
+            print(
+                "Careful: touch fills claim more than a fifth of the half-spread. The queue then often pays less than this range."
+            )
+        print("Averages over many orders in one stock, before fees and rebates. How it was tested: report 11.")
+    return 0
+
+
+def cmd_mcp(a) -> int:
+    try:
+        from markout import server
+    except ModuleNotFoundError as e:
+        if (e.name or "").split(".")[0] not in ("mcp", "anyio", "pydantic"):
+            raise
+        raise SystemExit('the tool server needs one more package: pip install "markout-lob[mcp]"') from None
+    return server.main()
 
 
 def cmd_sharpe(a) -> int:
@@ -335,6 +381,12 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("--json", action="store_true")
     f.set_defaults(fn=cmd_fills)
 
+    h = sub.add_parser("haircut", help="what a touch-fill markout is worth in the queue, without order-by-order data")
+    h.add_argument("--touch", type=float, required=True, help="average markout of the touch fills, in bps")
+    h.add_argument("--half-spread", type=float, required=True, help="average half-spread of the stock, in bps")
+    h.add_argument("--json", action="store_true")
+    h.set_defaults(fn=cmd_haircut)
+
     sh = sub.add_parser("sharpe", help="Sharpe with a bootstrap CI, PSR and the Deflated Sharpe")
     sh.add_argument("path", help="CSV or Parquet of per-period PnL or returns")
     sh.add_argument("--column", help="which column (default: the only numeric one)")
@@ -367,6 +419,9 @@ def parser() -> argparse.ArgumentParser:
     r.set_defaults(fn=cmd_report)
     sub.add_parser("site", help="rebuild docs/index.html").set_defaults(fn=cmd_site)
     sub.add_parser("readme", help="rebuild README.md").set_defaults(fn=cmd_readme)
+    sub.add_parser(
+        "mcp", help="the fill simulator as a local tool server (MCP, standard input and output)"
+    ).set_defaults(fn=cmd_mcp)
     d = sub.add_parser("desk", help="the Predictions Cup desk (python -m markout.cup)", add_help=False)
     d.add_argument("args", nargs=argparse.REMAINDER)
     d.set_defaults(fn=cmd_desk)

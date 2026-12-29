@@ -45,10 +45,13 @@
             <li>
                     <a class="function" href="#mean_ci">mean_ci</a>
             </li>
+            <li>
+                    <a class="function" href="#sharpe_diff_ci">sharpe_diff_ci</a>
+            </li>
     </ul>
 
 
-            <footer>Markout 1.1.0 · MIT licence</footer>
+            <footer>Markout 1.2.0 · MIT licence</footer>
 
         <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
             built with <span class="visually-hidden">pdoc</span><img
@@ -63,7 +66,8 @@
                     <h1 class="modulename">
 <a href="./../../markout.html">markout</a><wbr>.<a href="./../evaluation.html">evaluation</a><wbr>.bootstrap    </h1>
 
-                        <div class="docstring"><p>Stationary block bootstrap confidence intervals for the Sharpe ratio and the mean.</p>
+                        <div class="docstring"><p>Stationary block bootstrap confidence intervals for the Sharpe ratio, a difference of two
+Sharpe ratios, and the mean.</p>
 
 <h2 id="references">References</h2>
 
@@ -101,6 +105,18 @@ AR(1) phi = 0.5, T = 240 ................... 88.5-90% (400-1000 replications)
 AR(1) phi = 0.5, T = 1000 .................. 93.7%   (300 replications)
 AR(1) phi = 0.5, T = 240, iid bootstrap .... 69%     (600 replications)
 </code></pre>
+
+<p>The interval for a difference of two Sharpe ratios (<code><a href="#sharpe_diff_ci">sharpe_diff_ci</a></code>), same settings, T = 240:</p>
+
+<pre><code>normal, correlation 0.8, true gap 0.05 ..... 95.6%   (1000 replications)
+normal, correlation 0.8, no gap ............ 95.6%   (1000 replications)
+the same with AR(1) phi = 0.3 .............. 93.2%   (600 replications)
+small gains, a crash every ~67 periods ..... 67%     (1000 replications)
+</code></pre>
+
+<p>The last line is the warning: when a few crashes decide the Sharpe ratio, a sample of 240
+periods can hold two of them or eight, no resampling of it can tell, and every interval in
+this module is far too narrow. Report 06 measures this on its own data.</p>
 
 <p>So the intervals are close to nominal for weakly dependent PnL, and they get narrower
 than nominal when dependence is strong and the sample is short. Block bootstrap
@@ -175,6 +191,28 @@ values for display.</p>
             <div class="docstring"><p>Stationary-bootstrap percentile CI for the mean per-period PnL.</p>
 
 <p>Same parameters and return keys as <code><a href="#sharpe_ci">sharpe_ci</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="sharpe_diff_ci">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sharpe_diff_ci</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">a</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span>,</span><span class="param">	<span class="n">b</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="n">numpy</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span>,</span><span class="param">	<span class="n">level</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.95</span>,</span><span class="param">	<span class="n">n_boot</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5000</span>,</span><span class="param">	<span class="n">block</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span><span class="return-annotation">) -> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sharpe_diff_ci"></a>
+    
+            <div class="docstring"><p>Stationary-bootstrap percentile CI for sharpe(a) - sharpe(b), two strategies over the same periods.</p>
+
+<p>Both are resampled with the same periods, so whatever they share (the same market, often most of
+the same trades) stays paired. Two separate intervals that overlap say much less: they ignore it.</p>
+
+<p>Parameters are those of <code><a href="#sharpe_ci">sharpe_ci</a></code>; a period where either value is NaN is dropped. <code>block</code> None
+uses the longer of the two Politis-White lengths. Same return keys, per period: multiply point,
+lo and hi by the square root of the periods in a year to annualize.</p>
 </div>
 
 

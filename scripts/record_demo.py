@@ -81,7 +81,9 @@ def walkthrough(page, url: str, started: float) -> dict:
             )
             wait(pause)
 
-    page.goto(url, wait_until="networkidle")
+    page.goto(url, wait_until="load")  # never idle: the page's own video keeps a connection open
+    wait(600)
+    marks["ready"] = now()  # the seconds before this show a page that is still loading and are cut
     wait(2600)  # hero
     scroll_to("#lab-queue")
     marks["gif_start"] = now()
@@ -109,6 +111,15 @@ def walkthrough(page, url: str, started: float) -> dict:
     wait(1600)
     click("#f-costs button[data-key=gross]")
     wait(800)
+    scroll_to("#lab-stocks")
+    wait(1800)
+    scroll_to("#s-picks", 84)  # so that the whole chart is in view: a dot for every stock, all below the line
+    wait(1200)
+    for t in ("TSLA", "SIRI"):
+        click(f"#s-picks button[data-key={t}]")
+        wait(1900)
+    scroll_to("#s-in-touch", 420)
+    wait(1800)  # what to take off a touch-fill backtest
     scroll_to("#lab-auction")
     slide("#a-mult", [round(1 + i * 0.05, 2) for i in range(0, 31)], 70)
     wait(1400)
@@ -138,7 +149,7 @@ def walkthrough(page, url: str, started: float) -> dict:
 def card(browser, url: str) -> Path:
     """The link-preview image: the hero alone, at 1200 x 630."""
     page = browser.new_page(viewport={"width": 1200, "height": 630})
-    page.goto(url, wait_until="networkidle")
+    page.goto(url, wait_until="load")
     page.add_style_tag(content="html{zoom:.95} .topnav,main,footer{display:none} .hero{padding-top:44px}")
     page.wait_for_timeout(300)
     out = DOCS / "img" / "markout-card.png"
@@ -181,7 +192,10 @@ def main() -> None:
         shutil.copy(video, webm)
         mp4, poster, gif = MEDIA / "markout-demo.mp4", MEDIA / "markout-demo.jpg", MEDIA / "markout-demo.gif"
         run = lambda *args: subprocess.run([ffmpeg, "-y", "-loglevel", "error", *args], check=True)  # noqa: E731
+        cut = max(marks["ready"] - 0.3, 0.0)
         run(
+            "-ss",
+            f"{cut:.2f}",
             "-i",
             str(webm),
             "-c:v",
@@ -198,7 +212,7 @@ def main() -> None:
             str(mp4),
         )
         run("-ss", "1.5", "-i", str(mp4), "-frames:v", "1", "-q:v", "3", str(poster))
-        start, length = marks["gif_start"] + 0.4, min(marks["gif_end"] - marks["gif_start"], 9.5)
+        start, length = marks["gif_start"] - cut + 0.4, min(marks["gif_end"] - marks["gif_start"], 9.5)
         run(
             "-ss",
             f"{start:.2f}",

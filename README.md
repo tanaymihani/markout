@@ -4,7 +4,7 @@
 
 Does a short-horizon trading edge survive the spread, realistic fills, competing traders, and the bias that comes from trying many strategies? This repo is my attempt to find out, step by step, on real market data where I could get it.
 
-**Live labs:** [tanaymihani.github.io/markout](https://tanaymihani.github.io/markout/) has four interactive labs, a market-making game and the [trading desk](https://tanaymihani.github.io/markout/desk/), all running in the browser.
+**Live labs:** [tanaymihani.github.io/markout](https://tanaymihani.github.io/markout/) has five interactive labs, a market-making game and the [trading desk](https://tanaymihani.github.io/markout/desk/), all running in the browser.
 
 [![The Markout lab: a simulated order waits in the queue while a touch-fill backtest has already counted it as filled](docs/media/markout-demo.gif)](https://tanaymihani.github.io/markout/)
 
@@ -13,10 +13,13 @@ The name comes from the *markout*, the price move right after a trade, which mar
 ## In brief
 
 - **Closing auction.** A LightGBM model beats a per-stock baseline on every out-of-sample day. Over 240 walk-forward days, traded net of costs at a size the order book can absorb, it has an annualized Sharpe of 4.8 but nets only $2,041, because costs take 61% of the gross; at twice the assumed costs the Sharpe is -0.2. On a 60-day holdout I opened once, the frozen model scored 4.7 ($1,101): real, but thin.
-- **Fills.** Resting orders in INTC look profitable if any trade at your price fills you (+0.33 bps ten seconds later). Simulating queue position order by order turns that into -1.64 bps: the fills you actually get are the ones you didn't want.
-- **Fills across days.** On 10 NASDAQ ITCH sample days of 2019–2021 and 10 stocks (3.5 billion messages), the real queue makes the markout worse than a touch-fill backtest on 100% of stock-days, by 0.34 bps for the median stock. The 2012 sign flip is not general: on these days touch fills already show a loss for 8 of the 10 stocks. A backtest that only sees aggregated depth overstates the fill rate by 1.5 points on average.
+- **Fills.** Resting orders in INTC look profitable if any trade at your price fills you (+0.33 bps ten seconds later). Simulating queue position order by order turns that into -1.65 bps: the fills you actually get are the ones you didn't want.
+- **Fills across days.** On 10 NASDAQ ITCH sample days of 2019–2021 and 10 stocks (3.5 billion messages), the real queue makes the markout worse than a touch-fill backtest on 100% of stock-days, by 0.42 bps for the median stock. The 2012 sign flip is not general: on these days touch fills already show a loss for 8 of the 10 stocks. A backtest that only sees aggregated depth overstates the fill rate by 1.1 points on average.
+- **Checked against real orders.** I put a copy in front of 1.2 million real orders and compared fates. When the real order traded, the simulated queue filled the copy for the same shares at the same moment 97% of the time, a touch-fill backtest 58%. With aggregated depth only, the usual pro-rata guess gets 85%. A [published rule](https://arxiv.org/abs/2612.36065) that matches each cancel to an earlier addition of the same size gets 89%, and keeping the whole queue and its age in mind brings that to 92%.
+- **What a model learns from.** Trained on touch fills, LightGBM posts 10% of all orders; its own backtest promises +0.092 bps per possible order and the real queue pays -0.035. Trained on the real queue it stays out (0.0% posted). 4% of the orders fill only under touch, and those are the winners (+4.0 bps a fill, against -0.8 for a real one), so the model learns from trades that never happened. Most of the loss is one stock, SIRI; with a maker rebate it spreads to INTC, CSCO and MU. A PyTorch network that reads the raw order flow decided no better than LightGBM.
+- **The whole exchange.** The same orders in everything NASDAQ traded on those days, 839 million of them. In all 1,903 stocks that were active enough to measure, touch fills flatter a resting order, by about a quarter of the half-spread. With a maker rebate of 0.2 cents a share they find 220 stocks where the average fill gains; in the queue there is 1. A correction that needs no order ids, 0.83 × the touch markout minus 0.30 × the half-spread, cuts the error by 75% on stocks and days it had not seen.
 - **Competition.** A lone market maker quotes a 124-tick spread; one identical rival brings it to 13.8, next to the zero-profit 13.0. Competition removes the rent, not the cost of trading against informed flow.
-- **Volatility premium.** VIX sat above the volatility that followed 86% of the time since 1990, but the textbook Kelly formula asks for 3.0x the growth-optimal size, and every Kelly fraction fitted on 1993–2007 was wiped out after 2008. Selling delta-hedged straddles instead of variance cuts the worst month from 79 to 41 per $1 of vega, though at-the-money options carry less of the premium.
+- **Volatility premium.** VIX sat above the volatility that followed 86% of the time since 1990, but the textbook Kelly formula asks for 3.8x the growth-optimal size, and every Kelly fraction fitted on 1993–2007 was wiped out after 2008. Selling delta-hedged straddles instead of variance cuts the worst month from 150 to 33 per $1 of vega, though at-the-money options carry less of the premium. No timing rule is shown to help: sold on one monthly calendar, the rule that looked best scores a Sharpe of 0.02 to 1.56 depending only on the day the calendar starts.
 - **Contest sizing.** In a simulated 1,000-player contest that pays only the top 3, 1x Kelly never finishes in the money over 10,000 runs. The best policy tried (0.5x Kelly, all-in in the last 80% of rounds if outside top 3) gets there 2.4% of the time, 8x a random player's odds, and busts in 96% of runs.
 
 ## Contents
@@ -31,8 +34,11 @@ The name comes from the *markout*, the price move right after a trade, which mar
 | [06 Volatility premium](reports/06_vol_premium.md) | How big is the premium in S&P options, when does selling it blow up, and how much should you sell? | S&P 500, VIX and VIX3M daily closes, 1990 onward |
 | [07 Many days](reports/07_many_days.md) | Does the fill gap from 02 hold across days and stocks? | NASDAQ TotalView-ITCH 5.0 sample days, 2019–2021: ten days, ten stocks |
 | [08 L2 and latency](reports/08_l2_and_latency.md) | How wrong is a backtest that only sees aggregated depth, and what does latency cost? | The days of 07 |
+| [09 Real orders](reports/09_real_orders.md) | Do the fill models agree with what happened to real orders, and what is the best guess without order ids? | The days of 07: 14.6 million orders that joined the best quote |
+| [10 Labels](reports/10_labels.md) | Which simulator's fills should a model learn from, and does a neural network on raw order flow beat LightGBM? | The days of 07: 907,400 possible orders |
+| [11 The whole exchange](reports/11_whole_exchange.md) | How big is the fill gap in every stock, what does it spoil, and can a backtest without order ids correct for it? | The days of 07, every stock: 839 million hypothetical orders |
 
-There is also a trading desk for SIG's Predictions Cup, and a C++ version of the order-book replay from part 02.
+There is also a trading desk for SIG's Predictions Cup, a C++ version of the order-book replay from part 02, and a C++ simulator that reads the raw exchange feed and rests orders in every stock at once.
 
 ## Results
 
@@ -45,7 +51,7 @@ The paragraphs below are copied from the reports.
   <img alt="Net edge per trade against forecast quality" src="reports/figures/b_voi.png" width="720">
 </picture>
 
-**02 · Microstructure.** Queue imbalance predicts the next price move, but does trading on it pay once fills follow queue priority? No. Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.192, AMZN -0.051, GOOG -0.158, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero.
+**02 · Microstructure.** Queue imbalance predicts the next price move, but does trading on it pay once fills follow queue priority? No. Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.229, AMZN -0.056, GOOG -0.154, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="reports/figures/d_markouts_dark.png">
@@ -69,28 +75,49 @@ The paragraphs below are copied from the reports.
 
 **05 · Predictions Cup sizing.** The winning bankroll has a median of 92× the start (10th–90th percentile 19×–691×), and third place needs a median 35×. 31% of contests were won by a field player going all-in every round, and 2% by one of the sharp players. Your median at 0.75× Kelly is 1.40×, and at 1× Kelly you reach the top 3 in none of the 10,000 simulated contests. In a 1,000-player field over 40 markets, forecasting skill does not move you up the ranking; variance does.
 
-**06 · Volatility premium.** From 1990 to 2026, VIX exceeded the volatility the S&P then realized over the next 21 trading days 85.9% of the time, by 4.10 vol points on average (median 4.71). Selling one month of variance every month since 2006 earned an annualized Sharpe of 0.551 with a skew of -4.36: its worst month (2008-10-01) lost 66.6 per $1 of vega, against an average gain of 1.56. The best of 5 timing rules, *har + contango*, raises the Sharpe to 1.07 (95% CI 0.408 to 2.30) and cuts the maximum drawdown from 136 to 60.9, and it survives the deflation for the 5 rules tried (Deflated Sharpe 0.965). Sizing matters more than timing: the textbook Kelly fraction mu/sigma^2 asks for 2.96x the growth-optimal size on these fat-tailed outcomes, 2.55x the size at which the worst month wipes out the account. Collected with a delta-hedged straddle instead, the worst month of 1993–2026 loses 41.1 rather than 78.9 per $1 of vega, because the straddle's exposure fades once the index leaves the strike. But at-the-money options trade below VIX, and at a 2-point discount the straddle's Sharpe (0.752) is below the variance swap's over the same months (0.898).
+**06 · Volatility premium.** From 1990 to 2026, VIX exceeded the volatility the S&P then realized over the next 21 trading days 85.9% of the time, by 4.10 vol points on average (median 4.71). Selling one month of variance over and over since 2006 earned an annualized Sharpe of 0.364 with a skew of -8.72: its worst month (2020-03) lost 150 per $1 of vega, against an average gain of 1.29. None of the four timing rules is shown to help: the best one, *har (premium > 25%)*, has a Sharpe of 0.778, and the 95% interval for its gain over always selling runs from -0.227 to 0.775; its Deflated Sharpe over the five rules tried is 0.927. These figures sell 1/21 of the position at every close. On a single monthly calendar the answer depends on the day it starts: *har + contango* scores anywhere from 0.02 to 1.56 over the 21 possible days. Sizing matters more than timing: the textbook Kelly fraction mu/sigma^2 asks for 3.75x the growth-optimal size on these fat-tailed outcomes, 3.08x the size at which the worst month wipes out the account. Collected with delta-hedged straddles instead, the worst month of 1993–2026 loses 33.4 rather than 150 per $1 of vega, because a straddle's exposure fades once the index leaves the strike. But at-the-money options trade below VIX, and at a 3-point discount the straddle's Sharpe (0.246) is below the variance swap's over the same months (0.699).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="reports/figures/h_kelly_dark.png">
   <img alt="Kelly sizing chosen before 2008, lived through it" src="reports/figures/h_kelly.png" width="720">
 </picture>
 
-**07 · Many days.** Does the gap from 02 survive ten more days and ten stocks? Across 100 stock-days, the touch-fill markout ten seconds after a fill is higher than the FIFO-queue markout on 100% of them. The median stock's gap is +0.34 bps; averaged across the stocks each day it is +1.21 [+1.10, +1.31] bps (mean, and a 95% interval that resamples days), pulled up by SIRI, a $6 stock whose one-cent tick is worth about 16 bps. On these days a touch-fill backtest already shows a loss after the fill for 8 of 10 stocks, so the sign flip of report 02 (INTC in 2012: +0.33 bps under touch fills, -1.64 under FIFO, a gap of 1.97; here +0.39) is not the general case. What holds on every stock-day is the direction: the real queue makes the markout worse.
+**07 · Many days.** Does the gap from 02 survive ten more days and ten stocks? Across 100 stock-days, the touch-fill markout ten seconds after a fill is higher than the FIFO-queue markout on 100% of them. The median stock's gap is +0.42 bps; averaged across the stocks each day it is +1.30 [+1.14, +1.46] bps (mean, and a 95% interval in which a day is one observation), pulled up by SIRI, a $6 stock whose one-cent tick is worth about 16 bps. On these days a touch-fill backtest already shows a loss after the fill for 8 of 10 stocks, so the sign flip of report 02 (INTC in 2012: +0.33 bps under touch fills, -1.65 under FIFO, a gap of 1.98; here +0.28) is not the general case. What holds on every stock-day is the direction: the real queue makes the markout worse.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="reports/figures/g_gap_heatmap_dark.png">
   <img alt="Touch-minus-FIFO markout gap for every day and stock" src="reports/figures/g_gap_heatmap.png" width="720">
 </picture>
 
-**08 · L2 backtests and latency.** An L2-only backtest is optimistic: it overstates the fill probability by 1.5 [1.3, 1.6] percentage points against the order-level answer. 1.5% of orders fill under the L2 estimate but not in the queue, against 0.0% the other way round; the two agree on whether an order fills for 98.4% of orders. Latency matters less than queue position: compared with no delay, 20 ms costs 0.2 pp of fill probability and 500 ms costs 2.7 pp, mostly through orders rejected because the market moved before they arrived.
+**08 · L2 backtests and latency.** An L2-only backtest is optimistic: it overstates the fill probability by 1.1 [0.9, 1.2] percentage points against the order-level answer. 1.1% of orders fill under the L2 estimate but not in the queue, against 0.0% the other way round; the two agree on whether an order fills for 98.9% of orders. Latency matters less than queue position: compared with no delay, 20 ms costs 0.2 pp of fill probability and 500 ms costs 2.7 pp, mostly through orders rejected because the market moved before they arrived.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="reports/figures/i_l2_error_dark.png">
   <img alt="Fill-probability and markout errors of an L2-only backtest, by stock" src="reports/figures/i_l2_error.png" width="720">
 </picture>
 
-**C++.** The order-book replay and queue simulator from part 02 is sequential and keeps state, so it was the one piece worth porting. `cpp/queue_sim.cpp` (C++17 with pybind11) runs 26–47× faster than the Python version and gives identical output, checked on all five stocks and on randomized event streams.
+**09 · Checked against real orders.** The parts above fill orders nobody sent. Do the fill models agree with orders that existed? The simulated queue passes a test on 1.2 million real orders. For 97.3% [96.8, 97.7] of those that traded, a copy placed right in front of them fills for the same shares at the same moment, and every fill it reports did happen. Most of the rest traded at a better price than they showed. A touch-fill backtest gets 57.6% right, and 26% of the fills it reports never happened. With aggregated depth only (L2), the usual pro-rata rule reaches 85.1%. Matching each cancel to an earlier addition of the same size, as Firoozye and Treleaven (2026) propose, reaches 89.2%. Keeping the whole queue in mind and weighing the age of the orders brings that to 92.4% [92.0, 92.7], without reading an order id.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="reports/figures/j_real_orders_dark.png">
+  <img alt="Share of real fills each fill model reproduces, all stocks and by stock" src="reports/figures/j_real_orders.png" width="720">
+</picture>
+
+**10 · Which fills should a model learn from?** A model that decides when to post learns from simulated fills. What does it make of their errors? Not from touch fills. I trained the same models on the fills of four simulators and let each one decide which orders to post in the real queue, on days it had not seen. LightGBM trained on touch fills posts 10.1% of the orders. Its own backtest promises +0.092 bps per possible order and the queue pays -0.035. Trained on the queue it posts next to nothing, which is the right answer here: without a rebate, posting does not pay on average in these ten stocks, not even for the 1% of the orders it likes best. The reason is that touch fills invent winners. 4% of the orders fill only under touch. For 90% of those the price held or moved our way, and a touch backtest books that as a gain. Most of the loss comes from one stock, SIRI; with a maker rebate it spreads to INTC, CSCO and MU. Without order ids, the estimate from aggregated depth of report 09 leads to the same results as the real queue. The raw order flow adds nothing I can measure: a neural network that reads it decides no better than LightGBM on hand-made features.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="reports/figures/k_promise_dark.png">
+  <img alt="By stock: what the touch backtest promised LightGBM and what the real queue paid" src="reports/figures/k_promise.png" width="720">
+</picture>
+
+**11 · The whole exchange.** Is the gap a property of the market, or of the ten stocks I picked? It is in every stock. I placed 839 million hypothetical orders in everything NASDAQ traded on ten days. In all 1,903 stocks that were active enough to measure, touch fills report a better markout than the order's place in the queue gives, by about a quarter of the half-spread (median 0.26 [0.24, 0.28]). That leads to wrong decisions. With a rebate of 0.2 cents a share, the average fill gains in 220 stocks if it is filled at the touch and in 1 if it waits in line. A simple formula removes most of the error: **0.83 × the touch markout minus 0.30 × the half-spread**. On stocks and days it had not seen, that cuts the distance from the queue's markout by 75%. Do not trust it where it still leaves a gain: there the queue lost in 20 of 23 cases.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="reports/figures/l_pays_dark.png">
+  <img alt="Stocks in which the average fill gains, against the rebate, by fill model" src="reports/figures/l_pays.png" width="720">
+</picture>
+
+**C++.** The order-book replay and queue simulator from part 02 is sequential and keeps state, so it was the first piece worth porting. `cpp/queue_sim.cpp` (C++17 with pybind11) runs 24–50× faster than the Python version and gives identical output, checked on all five stocks and on randomized event streams. The feed handler of part 11 (`cpp/itch.hpp`, `cpp/market.cpp`) reads a raw NASDAQ day, 350 million messages on average, and follows 84 million orders through every book in 48 to 82 s.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="reports/figures/g_throughput_dark.png">
@@ -114,12 +141,12 @@ The [demo](docs/demo/DEMO.md) runs the whole loop offline on made-up markets (`m
 
 ## How I tried to keep it honest
 
-- 434 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
+- 640 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
 - Walk-forward splits by day, never random rows. Labels never cross a day, so there is nothing to purge; `src/markout/auction/cv.py` explains why.
 - Every variant I tried is logged with its config, daily PnL and git commit, including the losers, so the Deflated Sharpe and PBO count all of the searching. (The 32 auction trials were logged from a working copy whose commit predates this repository's public history, so their SHAs don't resolve on GitHub.)
 - The auction holdout sits behind a guard that refuses a second look (it has been opened 1 time).
 - The tests check known answers from theory: the Glosten–Milgrom spread, Kyle's λ, the value of Kuhn poker, put–call parity and the Greeks. Published empirical results are in the table below.
-- `make report` regenerates every report and figure from fixed seeds, so the numbers in the text are never typed by hand.
+- `make report` regenerates every report and figure from fixed seeds, so the numbers in the text are never typed by hand. (Reports 10 and 11 need their long runs first: `make labels` and `make exchange`.)
 
 ### Replications
 
@@ -143,7 +170,11 @@ markout fills AAPL_2012-06-21_34200000_57600000_message_10.csv AAPL_2012-06-21_3
 markout sharpe pnl.csv --trials 50 --sr-var 0.0009   # bootstrap CI, PSR and the Deflated Sharpe
 markout pbo trials.csv --index date                  # probability of backtest overfitting
 markout kelly --p 0.62 --price 0.55 --fraction 0.5
+markout haircut --touch 0.5 --half-spread 3          # what a touch-fill markout is worth in the queue (report 11)
+markout mcp                                          # the fill simulator as a local tool server
 ```
+
+`markout mcp` serves the simulator to any client that speaks the Model Context Protocol (it needs the `mcp` extra). Its tools take a rule such as `imbalance > 0.5 and spread_ticks <= 2`, rest the orders it picks on recorded days and say what they earned under all four fill models, with intervals and a count of the results seen so far. Rules are parsed and never executed, and the server only reads.
 
 [USAGE.md](USAGE.md) covers the command line and the Python API (fill simulation, the Deflated Sharpe, PBO, the trial registry, the holdout guard, Kelly, Black–Scholes and hedging). Its examples run in the test suite, so they stay correct. The [API reference](https://tanaymihani.github.io/markout/api/) documents every module (`make api-docs`).
 
@@ -154,9 +185,11 @@ make install     # editable install into .venv
 make lobster     # LOBSTER sample day (5 stocks, 10 levels)
 make optiver     # Optiver data (needs a Kaggle login and the competition rules accepted)
 make vol         # S&P 500 and VIX history for report 06
-make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 and 08
+make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 11
 make cpp         # C++ extension (optional; there is a pure-Python fallback)
 make test
+make labels      # train the models of report 10 (optional; needs the nn extra)
+make exchange    # rest orders in every stock of the ten raw days, for report 11 (about ten minutes)
 make report      # regenerate every report, figure and results file
 make demo        # the desk's offline demo
 make desk        # the desk on a paper contest, http://127.0.0.1:8765
@@ -172,11 +205,12 @@ Also: `python -m markout.backtest.report` prints the daily PnL of the chosen auc
 ```bash
 make check       # what CI runs: ruff, mypy, the tests and the browser tests
 make cov         # coverage report (htmlcov/)
+make sanitize    # the C++ code on random and broken input under the address and undefined-behavior sanitizers
 make lock        # re-resolve requirements.lock after changing dependencies
 pre-commit install
 ```
 
-CI installs the exact versions in `requirements.lock` and runs lint, types, the tests with a coverage floor, browser tests in Chrome and a smoke test of the desk's container; CodeQL scans the code. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces fit together and how each is tested, and [CHANGELOG.md](CHANGELOG.md) lists the releases.
+CI installs the exact versions in `requirements.lock` and runs lint, types, the tests with a coverage floor, the C++ code under sanitizers, browser tests in Chrome and a smoke test of the desk's container; CodeQL scans the code. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces fit together and how each is tested, and [CHANGELOG.md](CHANGELOG.md) lists the releases.
 
 ## Layout
 
@@ -185,13 +219,14 @@ src/markout/auction/     closing-auction data, audit, features, walk-forward mod
 src/markout/backtest/    costs, decision rule, sizing, daily PnL
 src/markout/decision/    calibration, value of information, Kelly, contest study, journal
 src/markout/evaluation/  trial registry, Deflated Sharpe, PBO, bootstrap, holdout guard, Diebold–Mariano
-src/markout/lob/         LOBSTER parser, order-flow imbalance, fill simulator, markouts, report 02
+src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09 and 11
+src/markout/learn/       models that decide when to post, trained on four kinds of fills, report 10
 src/markout/games/       Glosten–Milgrom, Kyle, market-making arena, Kuhn CFR, card game, report 03
 src/markout/options/     Black–Scholes, delta hedging, SPY smile, report 04
 src/markout/vol/         S&P 500 / VIX data, variance risk premium, HAR forecast, sizing, hedged straddles, report 06
 src/markout/cup/         Predictions Cup desk: sources, matcher, estimates, sizing, paper exchange, local and hosted desk
-src/markout/cli.py       the markout command
-cpp/                     C++17 queue simulator and pybind11 bindings
+src/markout/cli.py       the markout command; server.py: the local tool server
+cpp/                     C++17: queue simulator, ITCH feed handler, whole-market simulator, stress test, pybind11 bindings
 reports/                 generated reports, figures (light and dark) and results
 docs/                    the site (GitHub Pages), the desk in the browser (docs/desk/), the API reference
 deploy/                  the hosted desk's pinned requirements and Hugging Face Space card

@@ -6,17 +6,92 @@ All notable changes to this project are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
+### Fixed
+
+- **Executions at a better price than displayed.** NASDAQ shows some orders one tick away from
+  the price they are ranked at, and its feed gives the real price only when they trade (message C,
+  1.5% of the executions in the ten sample days). The ITCH converter wrote those trades at the
+  displayed price, so every simulator filled orders at a price where nothing had traded. They are
+  now written at the real price (type 5, with the order's id), followed by the order leaving its
+  displayed level; the new column `improved` marks that second row. **Days converted with an
+  earlier version have to be converted again** (`make itch`); loading one gives a warning.
+- **Trades past our price.** A trade past our price, or a new order from the other side at it, used
+  to fill the whole order in every model, even when only a few shares came. FIFO, trade-through and
+  L2 fills now stop at the shares that came, and the rest waits at the front of the line. It matters
+  where trades are small: 48% of the orders that the queue fills in BKNG get only a part of their
+  shares. Touch fills still fill whole orders, like the backtests they stand for.
+- **Hidden trades at our price.** NASDAQ trades displayed orders before hidden ones at the same
+  price. FIFO and L2 fills ignored every hidden trade at our price; now one counts once the last
+  displayed order there has gone, because its shares would have met us first. A new test runs a
+  small exchange twice, with and without our order, and the simulator has to find what the order
+  really traded.
+- **Markouts of split fills.** Every piece of a fill is marked at its own time, not at the time of
+  the last one.
+- **Order of the queue.** The FIFO model read a visible execution of an order behind us as if it had
+  been in front, so a trade that broke the queue order moved us up too fast. Executions are now
+  read by order id.
+- Together these five move the touch-minus-FIFO gap of report 07 from 1.21 to 1.30 bps on average
+  and from 0.34 to 0.42 for the median stock, and the error of an L2 backtest in report 08 from 1.5
+  to 1.1 points of fill rate. In report 02 the ten-second markouts of AAPL, AMZN and GOOG get worse
+  (GOOG from -3.37 to -3.90 ticks) and those of INTC and MSFT barely move. No conclusion changes.
+- Rounding error in the L2 model could turn a fill of 100 shares into 99 and leave the last share
+  waiting for a later trade.
+- With ten days, the percentile bootstrap of reports 07 and 08 gave intervals that were too narrow
+  (their 95% held the truth about 90% of the time). Reports 07 to 10 use Student's t with one
+  observation per day (`markout.evaluation.days`).
+- Report 06 judged its timing rules on one monthly calendar that starts on an arbitrary day, and
+  that day flattered them: the best rule's Sharpe of 1.07 was one of 21 possible results between
+  0.02 and 1.56. The strategies now sell a little at every close, all 21 calendars are shown, and
+  no timing rule is shown to help. It takes a discount of 3 volatility points to use up the
+  straddle's better Sharpe, not 2.
+
 ### Added
 
+- Report 11, the whole exchange: the experiment of report 07 in every stock NASDAQ traded on the ten
+  days, 839 million orders. Touch fills flatter resting orders in all 1,903 stocks active enough to
+  measure, by about a quarter of the half-spread. The report also tests what that spoils, and a
+  correction.
+- `markout haircut` and `markout.lob.haircut`: that correction, for backtests without order-by-order
+  data. On stocks and days it was not fitted on it cuts the median error from 0.27 to 0.07 half-spreads.
+  It warns where it is known to be too kind.
+- Lab 3 on the site: look up any of the 1,903 stocks of report 11, see touch and queue fills side by
+  side, and try the correction on your own numbers. The table behind it is
+  `reports/results/whole_exchange_stocks.csv`. The charts of all labs are now readable on a phone.
+- `markout.lob.market` (C++): rests orders in every stock of a raw ITCH day in one pass, without files
+  in between, under all four fill models. `make exchange` runs the ten days.
+- A C++ feed handler for ITCH 5.0 (`cpp/itch.hpp`). `markout.lob.itch` uses it when it is built, for the
+  conversion and for `--audit`. On the ten sample days it writes the same 65,965,442 rows as the
+  Python reader, in half a minute to a minute a day.
+- `markout mcp`: the simulator as a local, read-only tool server for clients of the Model Context
+  Protocol (new extra `mcp`). `markout.lob.explore` has the same questions for Python, and
+  `markout.lob.rules` the small, safe language for picking orders. `evaluation.dsr.sharpe_se` is the
+  standard error behind the probabilistic Sharpe ratio.
+- `make sanitize` and a CI job: the C++ code on random, cut and corrupted input under the address
+  and undefined-behavior sanitizers.
+- Report 09: the fill models checked against 1.2 million real orders. A copy is placed right in
+  front of each order that joined the best quote and should share its fate.
+- `markout.lob.l2.match_cancels` (Python and C++, bit-identical): with aggregated depth only, guess
+  which order each cancel removed from the size and the age of the earlier additions.
+  `simulate(..., "l2", cancels=...)` uses it. `match_sizes` is the simpler rule of Firoozye and
+  Treleaven (2026), who showed that the size matters most, and `split` takes its two constants.
+  `l2_power` sets the power rule of other backtesters.
+- Report 10: which fills should a model learn from? `markout.learn` trains a table, LightGBM and a
+  PyTorch network on the fills of four simulators and lets each decide in the real queue of days it
+  has not seen. The network needs the new `nn` extra.
+- `Orders.in_feed`, for an order that really is in the data.
+- `evaluation.sharpe_diff_ci`: a paired bootstrap interval for the difference of two Sharpe ratios.
 - `markout.lob.itch`: a NASDAQ TotalView-ITCH 5.0 to LOBSTER converter. It streams a full
-  gzipped day once (about 300-420 million messages in two to three and a half minutes, 450 MB
+  gzipped day once (270-460 million messages in two to three and a half minutes, 450 MB
   of memory), rebuilds each requested stock's book from the first add of the day and checks
   that every execution, cancel, delete and replace matches an earlier order; `--audit`
   checks that for every stock in the file. `scripts/download_itch.py` and `make itch` fetch
   and convert ten sample days.
 - Report 07, many days: the experiment of report 02 on ten NASDAQ ITCH sample days of
   2019-2021 and ten stocks, with the post-or-cross rule chosen on the other days and scored
-  on each day in turn, and intervals that resample whole days.
+  on each day in turn, intervals that count a day as one observation, and a bound for the orders
+  that were marked post-only, which the feed does not show.
 - Report 08: an L2-only fill model (aggregated depth, pro-rata cancels; Python and C++,
   bit-identical) measured against the order-level FIFO model, and a latency sweep
   (`sample_orders(latency=...)`).
@@ -130,6 +205,7 @@ engineering to keep both honest.
 - The live contest adapter (`cup.api.LiveAPI`) is not written: the platform documents its
   API only to registered participants. The desk runs on the paper exchange until then.
 
-[Unreleased]: https://github.com/tanaymihani/markout/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/tanaymihani/markout/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/tanaymihani/markout/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tanaymihani/markout/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tanaymihani/markout/releases/tag/v1.0.0

@@ -52,9 +52,9 @@ p { margin: 0 0 14px; }
   background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px; }
 .btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
 .btn:hover { filter: brightness(1.05); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); }
-.tile b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
 .tile span { font-size: 14px; color: var(--ink2); }
 
 /* sections and panels */
@@ -135,6 +135,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 input[type=number] { width: 100px; font: inherit; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--border);
   background: var(--page); color: var(--ink); font-variant-numeric: tabular-nums; }
+.lookup { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+input[type=search] { width: 240px; max-width: 100%; font: inherit; padding: 8px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--page); color: var(--ink); }
+.dots { cursor: pointer; }
 .err { color: var(--bad); font-size: 14px; min-height: 20px; }
 .log .entry { font-size: 14px; padding: 8px 0; border-top: 1px solid var(--grid); }
 .hint { color: var(--ink2); }
