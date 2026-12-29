@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "markout-lob"  # "markout" on PyPI is an unrelated package; the import name stays markout
-version = "1.1.0"
+version = "1.2.0"
 description = "Does a short-horizon edge survive costs, fills, and competition?"
 readme = "README.md"
 license = "MIT"
@@ -52,15 +52,17 @@ research = ["scikit-learn>=1.4", "lightgbm>=4.3", "statsmodels>=0.14", "matplotl
 dev = ["pytest>=8", "hypothesis>=6", "pytest-cov>=5", "mypy>=1.10", "ruff>=0.6", "pre-commit>=3.7", "pdoc>=14"]
 data = ["kaggle>=1.6", "yfinance>=0.2"]
 cpp = ["pybind11>=2.12"]
+nn = ["torch>=2.6"]  # the network of report 10; everything else works without it
 demo = ["playwright>=1.40", "imageio-ffmpeg>=0.4"]
-all = ["markout-lob[research,data,cpp,demo]"]
+mcp = ["mcp>=2.4,<3"]  # the tool server, `markout mcp`
+all = ["markout-lob[research,data,cpp,demo,nn,mcp]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 markout = ["site_template.html", "py.typed"]
-"markout.lob" = ["_queue_sim.pyi"]
+"markout.lob" = ["_queue_sim.pyi", "_itch.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -106,15 +108,15 @@ warn_redundant_casts = true
 
 [[tool.mypy.overrides]]
 # no type information shipped (pandas-stubs and scipy-stubs are not used)
-module = ["pandas.*", "scipy.*", "sklearn.*", "statsmodels.*", "yfinance.*", "pyarrow.*", "lightgbm.*", "arch.*"]
+module = ["pandas.*", "scipy.*", "sklearn.*", "statsmodels.*", "yfinance.*", "pyarrow.*", "lightgbm.*", "arch.*", "torch.*"]
 ignore_missing_imports = true
 
 [tool.cibuildwheel]
 build = "cp311-* cp312-* cp313-* cp314-*"
 skip = "*-musllinux_* *_i686 *-win32 cp3??t-*"
-# each wheel must load the C++ engine and pass the C++-vs-Python equivalence tests
+# each wheel must load both C++ modules and pass the C++-vs-Python equivalence tests
 test-requires = ["pytest>=8", "hypothesis>=6"]
 test-command = [
-  "python -c \"from markout.lob.fills import cpp_available; assert cpp_available(), 'C++ engine missing'\"",
-  "pytest {project}/tests/test_cpp_equivalence.py -q -p no:cacheprovider",
+  "python -c \"from markout.lob import fills, market; assert fills.cpp_available() and market.available(), 'C++ modules missing'\"",
+  "pytest {project}/tests/test_cpp_equivalence.py {project}/tests/test_lob_itch.py {project}/tests/test_lob_market.py -q -p no:cacheprovider",
 ]
