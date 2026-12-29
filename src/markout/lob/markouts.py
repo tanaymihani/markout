@@ -9,9 +9,9 @@ and the gap between the filled and the unconditional markout measures it.
 
 * `sample_orders` places a 100-share order at the best bid and one at the best ask
   every 5 s of the trimmed session, each alive for at most 60 s after its decision time.
-* `order_markouts` marks every filled order to the mid at +100 ms, 1 s, 10 s and 60 s
-  after its (last) fill, and every order, filled or not, as if it had been filled
-  instantly at its decision time: the unconditional baseline.
+* `order_markouts` marks every filled share to the mid at +100 ms, 1 s, 10 s and 60 s
+  after its own fill (an order can be filled in pieces), and every order, filled or not,
+  as if it had been filled instantly at its decision time: the unconditional baseline.
 * `spread_decomposition` does the classic split of the file's own trades,
   effective spread = realized spread + price impact, at 5 s and 60 s.
 """
@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from markout.lob.facts import trades
-from markout.lob.fills import MODELS, Orders, simulate
+from markout.lob.fills import MODELS, Fills, Orders, simulate
 from markout.lob.lobster import SESSION, TICK, Day, state_index
 
 HORIZONS: tuple[float, ...] = (0.1, 1.0, 10.0, 60.0)
@@ -80,6 +80,15 @@ def queue_buckets(queue: np.ndarray, median: float) -> np.ndarray:
     return np.searchsorted(np.array(QUEUE_MULTS) * median, queue, side="right")
 
 
+def after_fill(day: Day, orders: Orders, fills: Fills, horizon: float) -> np.ndarray:
+    """What each order gained per filled share `horizon` seconds after the fill, in price units. Every piece of a fill is
+    marked at its own time. NaN for an order that was not filled."""
+    k = fills.part_order
+    later = mid_at(day, day.messages.time[fills.part_idx] + horizon)
+    gain = np.bincount(k, fills.part_qty * orders.side[k] * (later - orders.price[k]), len(orders))
+    return np.where(fills.filled_qty > 0, gain / np.maximum(fills.filled_qty, 1), np.nan)
+
+
 def order_markouts(day: Day, sample: Sample, models: tuple[str, ...] = MODELS, engine: str = "auto") -> pd.DataFrame:
     """One row per order and model with fill outcome and markouts (ticks and bps)."""
     o = sample.orders
@@ -107,12 +116,9 @@ def order_markouts(day: Day, sample: Sample, models: tuple[str, ...] = MODELS, e
         df["fill_time"] = f.fill_time
         df["end_reason"] = f.end_reason
         df["queue_ahead"] = f.queue_ahead
-        filled = f.filled_qty > 0
         for h in HORIZONS:
-            mk = np.full(len(o), np.nan)
-            mk[filled] = o.side[filled] * (mid_at(day, f.fill_time[filled] + h) - o.price[filled]) / TICK
-            df[f"mk_{h:g}"] = mk
-            df[f"mk_{h:g}_bps"] = mk * to_bps
+            df[f"mk_{h:g}"] = after_fill(day, o, f, h) / TICK
+            df[f"mk_{h:g}_bps"] = df[f"mk_{h:g}"] * to_bps
         frames.append(df)
     out = pd.concat(frames, ignore_index=True)
     out["queue_bucket"] = queue_buckets(out["queue_ahead"].to_numpy(), float(np.median(base_queue(out))))

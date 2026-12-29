@@ -1,7 +1,7 @@
 {
   "method": "median of 5 timed runs after one warm-up, time.perf_counter around markout.lob.fills.simulate(engine=...); messages replayed = messages from the first placement to the last order's end; the order set of report 02",
   "machine": {
-    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "platform": "macOS-27.3.1-arm64-arm-64bit",
     "machine": "arm64",
     "processor": "arm",
     "python": "3.11.7"
@@ -10,7 +10,7 @@
     "flags": "-O3 -ffp-contract=off (no -ffast-math), C++17, CMAKE_BUILD_TYPE=Release",
     "cmake_build_type": "Release",
     "cmake_cxx_compiler": "/Library/Developer/CommandLineTools/usr/bin/c++",
-    "cmake_osx_sysroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX27.0.sdk"
+    "cmake_osx_sysroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
   },
   "rows": [
     {
@@ -19,26 +19,26 @@
       "orders": 9074,
       "messages_in_file": 400391,
       "messages_replayed": 378554,
-      "python_median_s": 0.4332377910031937,
-      "cpp_median_s": 0.012613374987267889,
+      "python_median_s": 0.446213208008,
+      "cpp_median_s": 0.0106122500001,
       "python_runs_s": [
-        0.4341335000062827,
-        0.429898125003092,
-        0.4331921249977313,
-        0.4332377910031937,
-        0.493601458001649
+        0.446213208008,
+        0.650909040996,
+        0.513250791002,
+        0.398123082996,
+        0.410505499996
       ],
       "cpp_runs_s": [
-        0.012544083001557738,
-        0.011999458001810126,
-        0.012715000004391186,
-        0.012613374987267889,
-        0.012974666999070905
+        0.0105495000025,
+        0.0106122500001,
+        0.0103692920093,
+        0.0111714170052,
+        0.0116087920032
       ],
-      "python_msgs_per_s": 873778.8066074074,
-      "cpp_msgs_per_s": 30012110.1911358,
-      "cpp_orders_per_s": 719395.0872910238,
-      "speedup": 34.34749156673054,
+      "python_msgs_per_s": 848370.225727,
+      "cpp_msgs_per_s": 35671417.4653,
+      "cpp_orders_per_s": 855049.588909,
+      "speedup": 42.0469936161,
       "identical": true
     },
     {
@@ -47,26 +47,26 @@
       "orders": 9074,
       "messages_in_file": 400391,
       "messages_replayed": 378658,
-      "python_median_s": 0.45658212499984074,
-      "cpp_median_s": 0.014272875007009134,
+      "python_median_s": 0.428552792,
+      "cpp_median_s": 0.0129695000069,
       "python_runs_s": [
-        0.4612736249982845,
-        0.45658212499984074,
-        0.4473147500102641,
-        0.45905625000887085,
-        0.45621495800151024
+        0.428552792,
+        0.436961541011,
+        0.454693667009,
+        0.428212416999,
+        0.417296916989
       ],
       "cpp_runs_s": [
-        0.014273916996899061,
-        0.014119750005193055,
-        0.01447337499121204,
-        0.014272332991822623,
-        0.014272875007009134
+        0.0133961250103,
+        0.0132323330035,
+        0.0129695000069,
+        0.0129416670097,
+        0.0128830409958
       ],
-      "python_msgs_per_s": 829331.6344789715,
-      "cpp_msgs_per_s": 26529903.737967882,
-      "cpp_orders_per_s": 635751.3812419666,
-      "speedup": 31.98949929678653,
+      "python_msgs_per_s": 883573.755832,
+      "cpp_msgs_per_s": 29196036.8402,
+      "cpp_orders_per_s": 699641.466147,
+      "speedup": 33.0431236187,
       "identical": true
     },
     {
@@ -75,26 +75,26 @@
       "orders": 9074,
       "messages_in_file": 400391,
       "messages_replayed": 378658,
-      "python_median_s": 0.4498494170111371,
-      "cpp_median_s": 0.013096667011268437,
+      "python_median_s": 0.411988624997,
+      "cpp_median_s": 0.0116971249954,
       "python_runs_s": [
-        0.450920249990304,
-        0.4488556660071481,
-        0.4498494170111371,
-        0.44120541599113494,
-        0.4503969580109697
+        0.435885041996,
+        0.407418791001,
+        0.408786667002,
+        0.411988624997,
+        0.454597207994
       ],
       "cpp_runs_s": [
-        0.012986625006305985,
-        0.013096667011268437,
-        0.013279834005516022,
-        0.012824333010939881,
-        0.013644374994328246
+        0.0120234170026,
+        0.0116028340126,
+        0.0116804999998,
+        0.0116971249954,
+        0.0120345000032
       ],
-      "python_msgs_per_s": 841743.8940253765,
-      "cpp_msgs_per_s": 28912546.961314723,
-      "cpp_orders_per_s": 692848.0347093414,
-      "speedup": 34.348389298138564,
+      "python_msgs_per_s": 919098.191127,
+      "cpp_msgs_per_s": 32371886.2668,
+      "cpp_orders_per_s": 775746.17725,
+      "speedup": 35.2213578259,
       "identical": true
     },
     {
@@ -103,26 +103,26 @@
       "orders": 9074,
       "messages_in_file": 269748,
       "messages_replayed": 259120,
-      "python_median_s": 0.3228183750034077,
-      "cpp_median_s": 0.009606666004401632,
+      "python_median_s": 0.284409040993,
+      "cpp_median_s": 0.00799041699793,
       "python_runs_s": [
-        0.323385916010011,
-        0.3228183750034077,
-        0.32210191700141877,
-        0.31352691698702984,
-        0.3232597089954652
+        0.286236542001,
+        0.281471707989,
+        0.310968582999,
+        0.284409040993,
+        0.283117832994
       ],
       "cpp_runs_s": [
-        0.00982395799655933,
-        0.009606666004401632,
-        0.009462791989790276,
-        0.009703750009066425,
-        0.009552584000630304
+        0.00799345799896,
+        0.00799041699793,
+        0.00819279199641,
+        0.00780433299951,
+        0.00790520799637
       ],
-      "python_msgs_per_s": 802680.4545969996,
-      "cpp_msgs_per_s": 26972937.320947252,
-      "cpp_orders_per_s": 944552.459286336,
-      "speedup": 33.603580561195436,
+      "python_msgs_per_s": 911082.148077,
+      "cpp_msgs_per_s": 32428845.712,
+      "cpp_orders_per_s": 1135610.31951,
+      "speedup": 35.593767017,
       "identical": true
     },
     {
@@ -130,27 +130,27 @@
       "model": "fifo",
       "orders": 9074,
       "messages_in_file": 269748,
-      "messages_replayed": 259120,
-      "python_median_s": 0.34569954199832864,
-      "cpp_median_s": 0.011910000001080334,
+      "messages_replayed": 259121,
+      "python_median_s": 0.308146750001,
+      "cpp_median_s": 0.0102127920109,
       "python_runs_s": [
-        0.3427088750031544,
-        0.34569954199832864,
-        0.34458420900045894,
-        0.35157341600279324,
-        0.3463928749988554
+        0.334619500005,
+        0.30580729201,
+        0.303852166995,
+        0.308146750001,
+        0.330966457987
       ],
       "cpp_runs_s": [
-        0.01156645899754949,
-        0.011910000001080334,
-        0.011757125001167879,
-        0.011940457989112474,
-        0.012191166999400593
+        0.00994920798985,
+        0.0103056659864,
+        0.0102127920109,
+        0.0103446659923,
+        0.0101019590074
       ],
-      "python_msgs_per_s": 749552.6274120802,
-      "cpp_msgs_per_s": 21756507.134886287,
-      "cpp_orders_per_s": 761880.7723910088,
-      "speedup": 29.025990089586134,
+      "python_msgs_per_s": 840901.291345,
+      "cpp_msgs_per_s": 25372199.8572,
+      "cpp_orders_per_s": 888493.56673,
+      "speedup": 30.172625632,
       "identical": true
     },
     {
@@ -159,26 +159,26 @@
       "orders": 9074,
       "messages_in_file": 269748,
       "messages_replayed": 259722,
-      "python_median_s": 0.3318359580007382,
-      "cpp_median_s": 0.010049457996501587,
+      "python_median_s": 0.300510750007,
+      "cpp_median_s": 0.00855083300848,
       "python_runs_s": [
-        0.32596120800008066,
-        0.3246041249949485,
-        0.33695716700458433,
-        0.3318359580007382,
-        0.33213850000174716
+        0.300682834,
+        0.300510750007,
+        0.322662791004,
+        0.294660708998,
+        0.294996750003
       ],
       "cpp_runs_s": [
-        0.01014900000882335,
-        0.010089458999573253,
-        0.00996395800029859,
-        0.010049457996501587,
-        0.009933542009093799
+        0.00848437500827,
+        0.00868787500076,
+        0.00855083300848,
+        0.00876908299688,
+        0.00841579100234
       ],
-      "python_msgs_per_s": 782681.9057367564,
-      "cpp_msgs_per_s": 25844378.879976843,
-      "cpp_orders_per_s": 902934.2680131443,
-      "speedup": 33.020284090570534,
+      "python_msgs_per_s": 864268.582719,
+      "cpp_msgs_per_s": 30373882.8419,
+      "cpp_orders_per_s": 1061183.16087,
+      "speedup": 35.1440321321,
       "identical": true
     },
     {
@@ -187,26 +187,26 @@
       "orders": 9074,
       "messages_in_file": 147916,
       "messages_replayed": 141631,
-      "python_median_s": 0.19008112499432173,
-      "cpp_median_s": 0.006540791000588797,
+      "python_median_s": 0.16978204099,
+      "cpp_median_s": 0.00543908399413,
       "python_runs_s": [
-        0.18700825000996701,
-        0.1833986670098966,
-        0.19008112499432173,
-        0.1924356249946868,
-        0.19047662500815932
+        0.168761749999,
+        0.193261459004,
+        0.170029708999,
+        0.16978204099,
+        0.167462791011
       ],
       "cpp_runs_s": [
-        0.0066205420007463545,
-        0.006379750004271045,
-        0.006509583006845787,
-        0.0066765420051524416,
-        0.006540791000588797
+        0.00543908399413,
+        0.00590145800379,
+        0.00527566600067,
+        0.00517091598886,
+        0.0055723330006
       ],
-      "python_msgs_per_s": 745108.1742294556,
-      "cpp_msgs_per_s": 21653497.2585503,
-      "cpp_orders_per_s": 1387293.9831257665,
-      "speedup": 29.060877343001906,
+      "python_msgs_per_s": 834193.058195,
+      "cpp_msgs_per_s": 26039494.9136,
+      "cpp_orders_per_s": 1668295.61922,
+      "speedup": 31.2151901263,
       "identical": true
     },
     {
@@ -215,26 +215,26 @@
       "orders": 9074,
       "messages_in_file": 147916,
       "messages_replayed": 141631,
-      "python_median_s": 0.2011777500010794,
-      "cpp_median_s": 0.0078074590128380805,
+      "python_median_s": 0.184160499994,
+      "cpp_median_s": 0.00703574999352,
       "python_runs_s": [
-        0.20386125000368338,
-        0.20280970899329986,
-        0.2011777500010794,
-        0.20098487500217743,
-        0.19540799999958836
+        0.194190249997,
+        0.182874750011,
+        0.182473124994,
+        0.203992249997,
+        0.184160499994
       ],
       "cpp_runs_s": [
-        0.007827417008229531,
-        0.00749533400812652,
-        0.007807917005266063,
-        0.0078074590128380805,
-        0.007563542007119395
+        0.00680300001113,
+        0.00713029199687,
+        0.00716504199954,
+        0.00703574999352,
+        0.00685383299424
       ],
-      "python_msgs_per_s": 704009.2654343738,
-      "cpp_msgs_per_s": 18140473.074160382,
-      "cpp_orders_per_s": 1162221.9194592377,
-      "speedup": 25.7673783071132,
+      "python_msgs_per_s": 769062.855525,
+      "cpp_msgs_per_s": 20130192.2511,
+      "cpp_orders_per_s": 1289699.03825,
+      "speedup": 26.1749636021,
       "identical": true
     },
     {
@@ -243,26 +243,26 @@
       "orders": 9074,
       "messages_in_file": 147916,
       "messages_replayed": 141631,
-      "python_median_s": 0.1931674999941606,
-      "cpp_median_s": 0.006801750001613982,
+      "python_median_s": 0.176478084002,
+      "cpp_median_s": 0.0057720420009,
       "python_runs_s": [
-        0.1939541250030743,
-        0.19487179099814966,
-        0.1931674999941606,
-        0.19308812500094064,
-        0.1899895409878809
+        0.176478084002,
+        0.200406375006,
+        0.176332916992,
+        0.176954915994,
+        0.172292292002
       ],
       "cpp_runs_s": [
-        0.006853792001493275,
-        0.006651207993854769,
-        0.006845374999102205,
-        0.006801750001613982,
-        0.006559125002240762
+        0.00572516700777,
+        0.00594299999648,
+        0.00578099999984,
+        0.0057720420009,
+        0.00558333299705
       ],
-      "python_msgs_per_s": 733203.0491893381,
-      "cpp_msgs_per_s": 20822729.43968721,
-      "cpp_orders_per_s": 1334068.437953003,
-      "speedup": 28.39967654623061,
+      "python_msgs_per_s": 802541.577901,
+      "cpp_msgs_per_s": 24537416.7371,
+      "cpp_orders_per_s": 1572060.63272,
+      "speedup": 30.5746361469,
       "identical": true
     },
     {
@@ -271,26 +271,26 @@
       "orders": 9074,
       "messages_in_file": 624040,
       "messages_replayed": 574518,
-      "python_median_s": 0.6241900000022724,
-      "cpp_median_s": 0.013620333993458189,
+      "python_median_s": 0.559860792011,
+      "cpp_median_s": 0.0120772079972,
       "python_runs_s": [
-        0.6293500000028871,
-        0.6241900000022724,
-        0.6243127080088016,
-        0.6232864579942543,
-        0.6056902919954155
+        0.558261374987,
+        0.560943332996,
+        0.541345916005,
+        0.559860792011,
+        0.60332200001
       ],
       "cpp_runs_s": [
-        0.013711874998989515,
-        0.013118082992150448,
-        0.01361862498742994,
-        0.013620333993458189,
-        0.013888041998143308
+        0.0120797919953,
+        0.0121559580002,
+        0.0120772079972,
+        0.0114313750091,
+        0.0114126249973
       ],
-      "python_msgs_per_s": 920421.6664764069,
-      "cpp_msgs_per_s": 42180903.954039566,
-      "cpp_orders_per_s": 666209.8010488009,
-      "speedup": 45.82780424489365,
+      "python_msgs_per_s": 1026180.09369,
+      "cpp_msgs_per_s": 47570431.8525,
+      "cpp_orders_per_s": 751332.592938,
+      "speedup": 46.3568063198,
       "identical": true
     },
     {
@@ -299,26 +299,26 @@
       "orders": 9074,
       "messages_in_file": 624040,
       "messages_replayed": 575144,
-      "python_median_s": 0.8242815830017207,
-      "cpp_median_s": 0.03227291700022761,
+      "python_median_s": 0.725517875006,
+      "cpp_median_s": 0.0306374579959,
       "python_runs_s": [
-        0.8242815830017207,
-        0.8425004579912638,
-        0.8184740830038209,
-        0.8344827079999959,
-        0.7747121669963235
+        0.720649915995,
+        0.725517875006,
+        0.722651790988,
+        0.738086249999,
+        0.728533042013
       ],
       "cpp_runs_s": [
-        0.031629875011276454,
-        0.032373041001847014,
-        0.03227291700022761,
-        0.03381879201333504,
-        0.032250167001620866
+        0.0307176250062,
+        0.0305868750002,
+        0.0306374579959,
+        0.030648541011,
+        0.0303685410036
       ],
-      "python_msgs_per_s": 697751.850654656,
-      "cpp_msgs_per_s": 17821258.61123566,
-      "cpp_orders_per_s": 281164.54425040056,
-      "speedup": 25.54096932099157,
+      "python_msgs_per_s": 792735.80957,
+      "cpp_msgs_per_s": 18772575.7168,
+      "cpp_orders_per_s": 296173.396671,
+      "speedup": 23.6807464608,
       "identical": true
     },
     {
@@ -327,26 +327,26 @@
       "orders": 9074,
       "messages_in_file": 624040,
       "messages_replayed": 575144,
-      "python_median_s": 0.6443231670127716,
-      "cpp_median_s": 0.013697166999918409,
+      "python_median_s": 0.596119207999,
+      "cpp_median_s": 0.0119124579942,
       "python_runs_s": [
-        0.6550893329986138,
-        0.634690833001514,
-        0.6331536250072531,
-        0.6443231670127716,
-        0.64894179199473
+        0.591210667,
+        0.610009041004,
+        0.596119207999,
+        0.596209791998,
+        0.588410584009
       ],
       "cpp_runs_s": [
-        0.013641791010741144,
-        0.013697166999918409,
-        0.013806750008370727,
-        0.013820332998875529,
-        0.013472457998432219
+        0.0118484169943,
+        0.0116001669958,
+        0.012208375003,
+        0.0119124579942,
+        0.012028541998
       ],
-      "python_msgs_per_s": 892632.811367777,
-      "cpp_msgs_per_s": 41989996.90983004,
-      "cpp_orders_per_s": 662472.7580567611,
-      "speedup": 47.04061555331914,
+      "python_msgs_per_s": 964813.735713,
+      "cpp_msgs_per_s": 48280883.7841,
+      "cpp_orders_per_s": 761723.567414,
+      "speedup": 50.0416629625,
       "identical": true
     },
     {
@@ -355,26 +355,26 @@
       "orders": 9074,
       "messages_in_file": 668765,
       "messages_replayed": 633523,
-      "python_median_s": 0.6672154999978375,
-      "cpp_median_s": 0.014365875002113171,
+      "python_median_s": 0.620032374994,
+      "cpp_median_s": 0.0127947500005,
       "python_runs_s": [
-        0.6666820829996141,
-        0.6538329169998178,
-        0.6690037920052418,
-        0.6672154999978375,
-        0.6700920409930404
+        0.655013665993,
+        0.623481874994,
+        0.620032374994,
+        0.618080750006,
+        0.615558292004
       ],
       "cpp_runs_s": [
-        0.015056749994982965,
-        0.014365875002113171,
-        0.01450575000490062,
-        0.014100250002229586,
-        0.014313332998426631
+        0.0127295410057,
+        0.0131860420079,
+        0.0128497080004,
+        0.0127757090086,
+        0.0127947500005
       ],
-      "python_msgs_per_s": 949502.8218050291,
-      "cpp_msgs_per_s": 44099158.589839526,
-      "cpp_orders_per_s": 631635.7338947502,
-      "speedup": 46.44447344138052,
+      "python_msgs_per_s": 1021757.93644,
+      "cpp_msgs_per_s": 49514292.9699,
+      "cpp_orders_per_s": 709197.13161,
+      "speedup": 48.4599054278,
       "identical": true
     },
     {
@@ -383,26 +383,26 @@
       "orders": 9074,
       "messages_in_file": 668765,
       "messages_replayed": 633769,
-      "python_median_s": 0.7942319580033654,
-      "cpp_median_s": 0.029127875008271076,
+      "python_median_s": 0.756816666006,
+      "cpp_median_s": 0.0314872919989,
       "python_runs_s": [
-        0.8672279579914175,
-        0.7942319580033654,
-        0.7926979170006234,
-        0.7919277499895543,
-        0.800183500003186
+        0.762731374998,
+        0.753292082998,
+        0.746885374989,
+        0.756816666006,
+        0.857835041999
       ],
       "cpp_runs_s": [
-        0.029362624991335906,
-        0.029106791989761405,
-        0.02990995800064411,
-        0.029127875008271076,
-        0.02903170899662655
+        0.0310201669927,
+        0.032295625002,
+        0.0311268750083,
+        0.0314872919989,
+        0.0319932499988
       ],
-      "python_msgs_per_s": 797964.6167767459,
-      "cpp_msgs_per_s": 21758161.20537583,
-      "cpp_orders_per_s": 311522.8967929645,
-      "speedup": 27.267075190958398,
+      "python_msgs_per_s": 837414.169729,
+      "cpp_msgs_per_s": 20127770.9122,
+      "cpp_orders_per_s": 288179.752019,
+      "speedup": 24.0356225626,
       "identical": true
     },
     {
@@ -411,125 +411,125 @@
       "orders": 9074,
       "messages_in_file": 668765,
       "messages_replayed": 633769,
-      "python_median_s": 0.6977959999931045,
-      "cpp_median_s": 0.015945291001116857,
+      "python_median_s": 0.657754708998,
+      "cpp_median_s": 0.0133238339913,
       "python_runs_s": [
-        0.7054489169968292,
-        0.6977959999931045,
-        0.7324316250014817,
-        0.6897455409925897,
-        0.687077374997898
+        0.674128375002,
+        0.657754708998,
+        0.687197499996,
+        0.642892042,
+        0.656043541007
       ],
       "cpp_runs_s": [
-        0.016432624994195066,
-        0.01608470900100656,
-        0.01587320800172165,
-        0.015945291001116857,
-        0.01578391699877102
+        0.0133626659954,
+        0.0133903750102,
+        0.0133167919994,
+        0.0133238339913,
+        0.0132378749986
       ],
-      "python_msgs_per_s": 908243.9566954565,
-      "cpp_msgs_per_s": 39746468.09240477,
-      "cpp_orders_per_s": 569070.8309659843,
-      "speedup": 43.76188555882917,
+      "python_msgs_per_s": 963533.960806,
+      "cpp_msgs_per_s": 47566563.8294,
+      "cpp_orders_per_s": 681035.203975,
+      "speedup": 49.3667745656,
       "identical": true
     }
   ],
   "all_identical": true,
-  "speedup_min": 25.54096932099157,
-  "speedup_max": 47.04061555331914,
-  "speedup_median": 33.020284090570534,
-  "fifo_speedup_median": 27.267075190958398,
+  "speedup_min": 23.6807464608,
+  "speedup_max": 50.0416629625,
+  "speedup_median": 35.1440321321,
+  "fifo_speedup_median": 26.1749636021,
   "profile": {
     "ticker": "MSFT",
     "model": "fifo",
-    "total_s": 1.962046833,
-    "function_calls": 4104345,
+    "total_s": 1.681387999,
+    "function_calls": 4017083,
     "rows": [
       {
-        "function": "fills.py:168(simulate_python)",
+        "function": "fills.py:229(simulate_python)",
         "ncalls": 1,
-        "tottime_s": 1.332740767,
-        "cumtime_s": 1.931574125,
-        "share_of_total": 0.6792604256862812
+        "tottime_s": 1.130678563,
+        "cumtime_s": 1.653077834,
+        "share_of_total": 0.672467368432
+      },
+      {
+        "function": "~(<built-in method builtins.sorted>)",
+        "ncalls": 346392,
+        "tottime_s": 0.077832826,
+        "cumtime_s": 0.132800905,
+        "share_of_total": 0.0462908180898
       },
       {
         "function": "~(<method 'tolist' of 'numpy.ndarray' objects>)",
-        "ncalls": 15,
-        "tottime_s": 0.108580165,
-        "cumtime_s": 0.108580165,
-        "share_of_total": 0.0553402514016341
+        "ncalls": 16,
+        "tottime_s": 0.073293832,
+        "cumtime_s": 0.073293832,
+        "share_of_total": 0.0435912662893
       },
       {
-        "function": "fills.py:295(<listcomp>)",
-        "ncalls": 558302,
-        "tottime_s": 0.069658652,
-        "cumtime_s": 0.069658652,
-        "share_of_total": 0.03550305264298449
+        "function": "fills.py:419(<listcomp>)",
+        "ncalls": 554793,
+        "tottime_s": 0.064708093,
+        "cumtime_s": 0.064708093,
+        "share_of_total": 0.0384849261672
       },
       {
-        "function": "fills.py:293(<listcomp>)",
-        "ncalls": 558302,
-        "tottime_s": 0.06782255400000001,
-        "cumtime_s": 0.06782255400000001,
-        "share_of_total": 0.03456724521519105
+        "function": "fills.py:414(<listcomp>)",
+        "ncalls": 504625,
+        "tottime_s": 0.058175535,
+        "cumtime_s": 0.058175535,
+        "share_of_total": 0.0345997087136
       },
       {
-        "function": "fills.py:231(<lambda>)",
-        "ncalls": 9074,
-        "tottime_s": 0.06336045800000001,
-        "cumtime_s": 0.06336045800000001,
-        "share_of_total": 0.03229304058105529
+        "function": "fills.py:335(<genexpr>)",
+        "ncalls": 313463,
+        "tottime_s": 0.048845097,
+        "cumtime_s": 0.048845097,
+        "share_of_total": 0.0290504613028
       },
       {
-        "function": "fills.py:286(<listcomp>)",
-        "ncalls": 508099,
-        "tottime_s": 0.061325729,
-        "cumtime_s": 0.061325729,
-        "share_of_total": 0.0312559965279891
-      },
-      {
-        "function": "fills.py:288(<listcomp>)",
-        "ncalls": 508099,
-        "tottime_s": 0.059647252000000005,
-        "cumtime_s": 0.059647252000000005,
-        "share_of_total": 0.030400524083718447
-      },
-      {
-        "function": "fills.py:159(_depth)",
-        "ncalls": 9074,
-        "tottime_s": 0.039802837,
-        "cumtime_s": 0.039802837,
-        "share_of_total": 0.0202863847745881
+        "function": "fills.py:271(<listcomp>)",
+        "ncalls": 1,
+        "tottime_s": 0.0395045,
+        "cumtime_s": 0.0395045,
+        "share_of_total": 0.0234951718601
       },
       {
         "function": "~(<method 'get' of 'dict' objects>)",
         "ncalls": 633768,
-        "tottime_s": 0.031404241,
-        "cumtime_s": 0.031404241,
-        "share_of_total": 0.01600585698149846
-      },
-      {
-        "function": "fills.py:363(simulate)",
-        "ncalls": 1,
-        "tottime_s": 0.030468792,
-        "cumtime_s": 1.9620429170000002,
-        "share_of_total": 0.01552908497775904
+        "tottime_s": 0.031003497,
+        "cumtime_s": 0.031003497,
+        "share_of_total": 0.0184392281963
       },
       {
         "function": "~(<method 'add' of 'set' objects>)",
-        "ncalls": 557314,
-        "tottime_s": 0.030424458,
-        "cumtime_s": 0.030424458,
-        "share_of_total": 0.015506489186846032
+        "ncalls": 560810,
+        "tottime_s": 0.028412046,
+        "cumtime_s": 0.028412046,
+        "share_of_total": 0.01689797121
+      },
+      {
+        "function": "fills.py:515(simulate)",
+        "ncalls": 1,
+        "tottime_s": 0.028309624,
+        "cumtime_s": 1.681387458,
+        "share_of_total": 0.0168370560613
+      },
+      {
+        "function": "fills.py:304(fill_past)",
+        "ncalls": 346391,
+        "tottime_s": 0.024969178,
+        "cumtime_s": 0.026271574,
+        "share_of_total": 0.0148503367544
       },
       {
         "function": "~(<method 'discard' of 'set' objects>)",
-        "ncalls": 446756,
-        "tottime_s": 0.021440854000000002,
-        "cumtime_s": 0.021440854000000002,
-        "share_of_total": 0.010927799295808146
+        "ncalls": 450919,
+        "tottime_s": 0.021206114,
+        "cumtime_s": 0.021206114,
+        "share_of_total": 0.0126122667776
       }
     ],
-    "text": "4104345 function calls (4104339 primitive calls) in 1.962 seconds\n\n   Ordered by: internal time\n   List reduced from 68 to 12 due to restriction <12>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    1.333    1.333    1.932    1.932 src/markout/lob/fills.py:168(simulate_python)\n       15    0.109    0.007    0.109    0.007 {method 'tolist' of 'numpy.ndarray' objects}\n   558302    0.070    0.000    0.070    0.000 src/markout/lob/fills.py:295(<listcomp>)\n   558302    0.068    0.000    0.068    0.000 src/markout/lob/fills.py:293(<listcomp>)\n     9074    0.063    0.000    0.063    0.000 src/markout/lob/fills.py:231(<lambda>)\n   508099    0.061    0.000    0.061    0.000 src/markout/lob/fills.py:286(<listcomp>)\n   508099    0.060    0.000    0.060    0.000 src/markout/lob/fills.py:288(<listcomp>)\n     9074    0.040    0.000    0.040    0.000 src/markout/lob/fills.py:159(_depth)\n   633768    0.031    0.000    0.031    0.000 {method 'get' of 'dict' objects}\n        1    0.030    0.030    1.962    1.962 src/markout/lob/fills.py:363(simulate)\n   557314    0.030    0.000    0.030    0.000 {method 'add' of 'set' objects}\n   446756    0.021    0.000    0.021    0.000 {method 'discard' of 'set' objects}"
+    "text": "4017083 function calls (4017077 primitive calls) in 1.681 seconds\n\n   Ordered by: internal time\n   List reduced from 71 to 12 due to restriction <12>\n\n   ncalls  tottime  percall  cumtime  percall filename:lineno(function)\n        1    1.131    1.131    1.653    1.653 src/markout/lob/fills.py:229(simulate_python)\n   346392    0.078    0.000    0.133    0.000 {built-in method builtins.sorted}\n       16    0.073    0.005    0.073    0.005 {method 'tolist' of 'numpy.ndarray' objects}\n   554793    0.065    0.000    0.065    0.000 src/markout/lob/fills.py:419(<listcomp>)\n   504625    0.058    0.000    0.058    0.000 src/markout/lob/fills.py:414(<listcomp>)\n   313463    0.049    0.000    0.049    0.000 src/markout/lob/fills.py:335(<genexpr>)\n        1    0.040    0.040    0.040    0.040 src/markout/lob/fills.py:271(<listcomp>)\n   633768    0.031    0.000    0.031    0.000 {method 'get' of 'dict' objects}\n   560810    0.028    0.000    0.028    0.000 {method 'add' of 'set' objects}\n        1    0.028    0.028    1.681    1.681 src/markout/lob/fills.py:515(simulate)\n   346391    0.025    0.000    0.026    0.000 src/markout/lob/fills.py:304(fill_past)\n   450919    0.021    0.000    0.021    0.000 {method 'discard' of 'set' objects}"
   }
 }

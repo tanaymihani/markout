@@ -11,11 +11,12 @@ ITCH sample day converted by `markout.lob.itch` (2019-2021), for ten stocks: the
 - the C++ engine's throughput on the full day (messages replayed per second);
 - the L2-only fill model against the FIFO "truth" (report 08): fill rate, markout, and how
   often the two agree on whether an order filled at all;
-- a latency sweep: the same decisions with the order reaching the book 1 ms to 500 ms later.
+- a latency sweep: the same decisions with the order reaching the book 1 ms to 500 ms later;
+- a bound: the same orders if everyone who came to rest against them had stepped back (`post_only`).
 
 The post-or-cross rule of report 02 is then chosen on every day but one and scored on the day
-left out, so each day is out of sample once; intervals resample whole days (`bootstrap.mean_ci`
-with block length 1), because decisions within a day share a market.
+left out, so each day is out of sample once; in every interval a day is one observation (`evaluation.days`),
+because decisions within a day share a market.
 
     python -m markout.lob.multiday        # -> reports/07_many_days.md, 08_l2_and_latency.md
 """
@@ -27,6 +28,7 @@ import gc
 import json
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -35,11 +37,12 @@ import pandas as pd
 from markout import plotting as mp
 from markout import reporting as R
 from markout import results
-from markout.evaluation.bootstrap import mean_ci
+from markout.evaluation.days import mean_ci
 from markout.lob import itch, lobster
 from markout.lob.facts import compute_facts
 from markout.lob.fills import ALL_MODELS, MODELS, End, cpp_available, simulate
-from markout.lob.markouts import order_markouts, sample_orders, summarize_markouts
+from markout.lob.lobster import MsgType
+from markout.lob.markouts import Sample, order_markouts, sample_orders, summarize_markouts
 from markout.lob.postcross import TAKER_FEE_TICKS, apply, choose, decisions
 
 NAME = "many_days"
@@ -49,16 +52,7 @@ H = 10.0  # the headline markout horizon, seconds
 MODEL_LABEL = {"touch": "Touch", "fifo": "FIFO queue", "through": "Trade-through", "l2": "L2 estimate"}
 LATENCIES = (0.0, 0.001, 0.005, 0.02, 0.1, 0.5)  # seconds from the decision to the order reaching the book
 LAT_MODELS = ("touch", "fifo", "l2")
-
-
-def _ci(x: list[float] | np.ndarray) -> dict:
-    """Mean and a 95% interval that resamples days (needs 3 or more days)."""
-    v = np.asarray([y for y in x if y is not None and np.isfinite(y)], dtype=float)
-    out = {"mean": float(v.mean()) if v.size else float("nan"), "n": int(v.size), "lo": None, "hi": None}
-    if v.size >= 3:
-        c = mean_ci(v, block=1.0, n_boot=5000, seed=0)
-        out.update(lo=c["lo"], hi=c["hi"])
-    return out
+BOUND_MODELS = ("touch", "fifo")
 
 
 def throughput(day: lobster.Day, orders, engine: str) -> dict:
@@ -79,6 +73,31 @@ def throughput(day: lobster.Day, orders, engine: str) -> dict:
     return out
 
 
+def post_only(day: lobster.Day, side: int) -> lobster.Day:
+    """The day as our orders on `side` would meet it if whoever came to rest against them had stepped back.
+
+    The engine lets a new order from the other side at our price trade with us. An order marked post-only would have
+    moved away instead, and the public feed does not show that mark. Here every such order is one, except what is left
+    of an order that traded in the same nanosecond: that one came to trade. The engine skips a message without a side."""
+    m = day.messages
+    traded = m.time[(m.type == MsgType.EXECUTE) | (m.type == MsgType.HIDDEN)]
+    steps_back = (m.type == MsgType.SUBMIT) & (m.direction == -side) & ~np.isin(m.time, traded)
+    return replace(day, messages=replace(m, direction=np.where(steps_back, 0, m.direction).astype(m.direction.dtype)))
+
+
+def if_post_only(day: lobster.Day, sample: Sample, engine: str) -> dict:
+    """Fill rates and markouts of the same orders on `post_only` days, for buys and sells in turn."""
+    halves = []
+    for side in (1, -1):
+        df = order_markouts(post_only(day, side), sample, models=BOUND_MODELS, engine=engine)
+        halves.append(df[df["side"] == side])
+    rows = {r["model"]: r for r in summarize_markouts(pd.concat(halves, ignore_index=True))}
+    return {
+        "p_fill": {m: rows[m]["p_fill"] for m in BOUND_MODELS},
+        "mk10_bps": {m: rows[m][f"mk_{H:g}_bps"] for m in BOUND_MODELS},
+    }
+
+
 def cell(day: str, ticker: str, engine: str) -> tuple[dict, pd.DataFrame]:
     """Everything for one stock on one day, plus its post-or-cross decision frame."""
     d = lobster.load_day(ticker, day)
@@ -87,6 +106,7 @@ def cell(day: str, ticker: str, engine: str) -> tuple[dict, pd.DataFrame]:
     per_order = order_markouts(d, sample, models=ALL_MODELS, engine=engine)
     rows = {r["model"]: r for r in summarize_markouts(per_order)}
     filled = per_order.assign(f=per_order["filled_qty"] > 0).pivot(index="order", columns="model", values="f")
+    queue = per_order.loc[(per_order["model"] == "fifo") & (per_order["filled_qty"] > 0), "fill_frac"]
     out: dict[str, Any] = {
         "day": day,
         "ticker": ticker,
@@ -99,12 +119,17 @@ def cell(day: str, ticker: str, engine: str) -> tuple[dict, pd.DataFrame]:
         "tick_class": f.tick_class,
         "orders": len(sample.orders),
         "p_fill": {m: rows[m]["p_fill"] for m in ALL_MODELS},
+        "shares": {m: rows[m]["fill_frac"] for m in ALL_MODELS},
+        "in_part": float(
+            (queue < 1).mean()
+        ),  # of the orders the queue fills, those that got fewer shares than they asked
         "mk10": {m: rows[m][f"mk_{H:g}"] for m in ALL_MODELS},
         "mk10_bps": {m: rows[m][f"mk_{H:g}_bps"] for m in ALL_MODELS},
         "l2_agrees": float((filled["l2"] == filled["fifo"]).mean()),  # same filled / not filled outcome
         "l2_fills_fifo_doesnt": float((filled["l2"] & ~filled["fifo"]).mean()),
         "fifo_fills_l2_doesnt": float((filled["fifo"] & ~filled["l2"]).mean()),
         "uncond10_bps": rows["fifo"][f"uncond_{H:g}_bps"],
+        "post_only": if_post_only(d, sample, engine),
         "engine": throughput(d, sample.orders, engine),
     }
     out["gap_bps"] = out["mk10_bps"]["touch"] - out["mk10_bps"]["fifo"]
@@ -152,7 +177,9 @@ def day_out_of_sample(dec: pd.DataFrame, model: str) -> dict:
                 "n": int(len(test)),
             }
         )
-    summ: dict[str, Any] = {k: _ci([p[k] for p in per]) for k in ("oos", "net_of_fee", "always_post", "always_cross")}
+    summ: dict[str, Any] = {
+        k: mean_ci([p[k] for p in per]) for k in ("oos", "net_of_fee", "always_post", "always_cross")
+    }
     summ["share_post"] = float(np.mean([p["share_post"] for p in per]))
     summ["share_cross"] = float(np.mean([p["share_cross"] for p in per]))
     return {"per_day": per, **summ}
@@ -239,10 +266,12 @@ def run(days: list[str], tickers: tuple[str, ...] = TICKERS) -> dict:
             "tick_class": max(set(classes), key=classes.count),
             "mean_price_usd": float(np.mean([c["mean_price_usd"] for c in cs])),
             "spread_ticks": float(np.mean([c["spread_ticks"] for c in cs])),
-            "gap_bps": _ci([c["gap_bps"] for c in cs]),
+            "gap_bps": mean_ci([c["gap_bps"] for c in cs]),
             "share_days_gap_positive": float(np.mean([c["gap_bps"] > 0 for c in cs])),
-            "mk10_bps": {m: _ci([c["mk10_bps"][m] for c in cs]) for m in MODELS},
+            "mk10_bps": {m: mean_ci([c["mk10_bps"][m] for c in cs]) for m in MODELS},
             "p_fill": {m: float(np.mean([c["p_fill"][m] for c in cs])) for m in MODELS},
+            "shares": {m: float(np.mean([c["shares"][m] for c in cs])) for m in MODELS},
+            "in_part": float(np.mean([c["in_part"] for c in cs])),
         }
     oos = {}
     for t, frames in decs.items():
@@ -260,8 +289,10 @@ def run(days: list[str], tickers: tuple[str, ...] = TICKERS) -> dict:
     l2 = {
         "by_ticker": {
             t: {
-                "dp_fill_pp": _ci([100 * (c["p_fill"]["l2"] - c["p_fill"]["fifo"]) for c in cells if c["ticker"] == t]),
-                "dmk10_bps": _ci([c["mk10_bps"]["l2"] - c["mk10_bps"]["fifo"] for c in cells if c["ticker"] == t]),
+                "dp_fill_pp": mean_ci(
+                    [100 * (c["p_fill"]["l2"] - c["p_fill"]["fifo"]) for c in cells if c["ticker"] == t]
+                ),
+                "dmk10_bps": mean_ci([c["mk10_bps"]["l2"] - c["mk10_bps"]["fifo"] for c in cells if c["ticker"] == t]),
                 "agrees": float(np.mean([c["l2_agrees"] for c in cells if c["ticker"] == t])),
                 "l2_only": float(np.mean([c["l2_fills_fifo_doesnt"] for c in cells if c["ticker"] == t])),
                 "fifo_only": float(np.mean([c["fifo_fills_l2_doesnt"] for c in cells if c["ticker"] == t])),
@@ -271,10 +302,31 @@ def run(days: list[str], tickers: tuple[str, ...] = TICKERS) -> dict:
         "pooled": {
             "l2_only": float(np.mean([c["l2_fills_fifo_doesnt"] for c in cells])) if cells else float("nan"),
             "fifo_only": float(np.mean([c["fifo_fills_l2_doesnt"] for c in cells])) if cells else float("nan"),
-            "dp_fill_pp": _ci(daily(lambda c: 100 * (c["p_fill"]["l2"] - c["p_fill"]["fifo"]))),
-            "abs_dp_fill_pp": _ci(daily(lambda c: 100 * abs(c["p_fill"]["l2"] - c["p_fill"]["fifo"]))),
-            "dmk10_bps": _ci(daily(lambda c: c["mk10_bps"]["l2"] - c["mk10_bps"]["fifo"])),
-            "agrees": _ci(daily(lambda c: c["l2_agrees"])),
+            "dp_fill_pp": mean_ci(daily(lambda c: 100 * (c["p_fill"]["l2"] - c["p_fill"]["fifo"]))),
+            "abs_dp_fill_pp": mean_ci(daily(lambda c: 100 * abs(c["p_fill"]["l2"] - c["p_fill"]["fifo"]))),
+            "dshares_pp": mean_ci(daily(lambda c: 100 * (c["shares"]["l2"] - c["shares"]["fifo"]))),
+            "dmk10_bps": mean_ci(daily(lambda c: c["mk10_bps"]["l2"] - c["mk10_bps"]["fifo"])),
+            "agrees": mean_ci(daily(lambda c: c["l2_agrees"])),
+        },
+    }
+
+    def bound(c: dict, key: str, m: str = "fifo") -> float:  # what changes if everyone who came to rest stepped back
+        return c["post_only"][key][m] - c[key][m]
+
+    gap_if = {
+        t: [c["post_only"]["mk10_bps"]["touch"] - c["post_only"]["mk10_bps"]["fifo"] for c in cells if c["ticker"] == t]
+        for t in by_ticker
+    }
+    stepped = {
+        "dp_fill_pp": mean_ci(daily(lambda c: 100 * bound(c, "p_fill"))),
+        "dmk10_bps": mean_ci(daily(lambda c: bound(c, "mk10_bps"))),
+        "gap_bps": mean_ci(daily(lambda c: c["post_only"]["mk10_bps"]["touch"] - c["post_only"]["mk10_bps"]["fifo"])),
+        "median_stock_gap_bps": float(np.median([np.mean(v) for v in gap_if.values()])) if gap_if else float("nan"),
+        "share_cells_gap_positive": float(np.mean([g > 0 for v in gap_if.values() for g in v]))
+        if gap_if
+        else float("nan"),
+        "dp_fill_pp_by_ticker": {
+            t: float(np.mean([100 * bound(c, "p_fill") for c in cells if c["ticker"] == t])) for t in by_ticker
         },
     }
     return {
@@ -290,7 +342,7 @@ def run(days: list[str], tickers: tuple[str, ...] = TICKERS) -> dict:
         "cells": cells,
         "by_ticker": by_ticker,
         "pooled": {
-            "gap_bps": _ci(per_day_gap),  # the daily cross-stock average, resampled by day
+            "gap_bps": mean_ci(per_day_gap),  # of the daily cross-stock average
             "share_cells_gap_positive": float(np.mean([c["gap_bps"] > 0 for c in cells])) if cells else float("nan"),
             "median_stock_gap_bps": float(np.median([b["gap_bps"]["mean"] for b in by_ticker.values()]))
             if by_ticker
@@ -299,6 +351,7 @@ def run(days: list[str], tickers: tuple[str, ...] = TICKERS) -> dict:
         },
         "oos": oos,
         "l2": l2,
+        "post_only": stepped,
         "latency": pool_latency(cells, by_ticker),
         "throughput": {
             "median_messages_per_s": {m: float(np.median(v)) for m, v in rates.items() if v},
@@ -342,7 +395,7 @@ def draw_heatmap(res: dict) -> Callable:
         cb = fig.colorbar(im, ax=ax, shrink=0.85, pad=0.02, extend=extend)
         cb.set_label("touch − FIFO, 10-s markout (bps)", color=mp.ink("secondary"))
         cb.outline.set_visible(False)
-        note = f"; colors stop at ±{lim:.2f} bps ({_join(over)} beyond)" if over else ""
+        note = f"; colors stop at ±{lim:.2f} bps ({R.join(over)} beyond)" if over else ""
         mp.title(
             ax, "The touch-fill bias, day by day", f"Positive: a touch-fill backtest flatters resting orders{note}"
         )
@@ -375,7 +428,7 @@ def draw_markouts(res: dict) -> Callable:
         ax.set_xticks(x, [f"{t}\n{bt[t]['tick_class'].replace('-tick', '')}" for t in tickers], fontsize=8)
         ax.set_ylabel("10-s markout after a fill (bps)")
         mp.legend(ax, loc="lower left", fontsize=8.5)
-        mp.title(ax, "Markouts by stock, averaged over days", "Bars: 95% intervals that resample whole days")
+        mp.title(ax, "Markouts by stock, averaged over days", "Bars: 95% intervals, a day is one observation")
         return fig
 
     return draw
@@ -401,7 +454,7 @@ def draw_l2_error(res: dict) -> Callable:
             ax.set_yticks(y, tickers if ax is axes[0] else [""] * len(tickers), fontsize=8.5)
             ax.invert_yaxis()
             ax.set_xlabel(label, fontsize=9)
-        mp.title(axes[0], "What an L2-only backtest gets wrong", "Order-level FIFO is the truth; bars resample days")
+        mp.title(axes[0], "What an L2-only backtest gets wrong", "Order-level FIFO is the truth; bars: 95%, by day")
         return fig
 
     return draw
@@ -447,15 +500,11 @@ def _ci_text(c: dict, fmt: str = "{:+.2f}") -> str:
     return f"{fmt.format(c['mean'])} [{fmt.format(c['lo'])}, {fmt.format(c['hi'])}]"
 
 
-def _join(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
 def _lo(c: dict) -> float:
     return c["lo"] if c.get("lo") is not None else float("nan")
 
 
-def _vs_2012(bt: dict) -> str:
+def _vs_2012(bt: dict, same: float) -> str:
     """How these days compare with report 02's single 2012 day (INTC), when that result is on disk."""
     neg = [t for t in bt if bt[t]["mk10_bps"]["touch"]["mean"] < 0]
     m = results.load("microstructure")
@@ -467,7 +516,8 @@ def _vs_2012(bt: dict) -> str:
         f" On these days a touch-fill backtest already shows a loss after the fill for {len(neg)} of {len(bt)} "
         f"stocks, so the sign flip of report 02 (INTC in 2012: {t12:+.2f} bps under touch fills, {f12:+.2f} under "
         f"FIFO, a gap of {t12 - f12:.2f}; here {bt['INTC']['gap_bps']['mean']:+.2f}) is not the general case. What "
-        "holds on every stock-day is the direction: the real queue makes the markout worse."
+        f"holds on {'every stock-day' if same == 1 else f'{100 * same:.0f}% of the stock-days'} is the direction: the real "
+        "queue makes the markout worse."
     )
 
 
@@ -493,7 +543,7 @@ def _oos_text(oos: dict) -> str:
     if busy:
         parts.append(
             "Where it does trade ("
-            + _join([f"{t} {100 * acts[t]:.0f}%" for t in busy])
+            + R.join([f"{t} {100 * acts[t]:.0f}%" for t in busy])
             + " of decisions), it earns between "
             + f"{min(oos[t]['fifo']['oos']['mean'] for t in busy):+.3f} and "
             + f"{max(oos[t]['fifo']['oos']['mean'] for t in busy):+.3f} ticks per decision before the fee"
@@ -526,12 +576,30 @@ def _audit_text(aud: dict, days: list[str]) -> str:
     )
 
 
+def _post_only_text(res: dict) -> str:
+    """How much rests on the assumption that a new order from the other side at our price trades with us."""
+    b, gap = res["post_only"], res["pooled"]["gap_bps"]
+    by = b["dp_fill_pp_by_ticker"]
+    least, most = max(by, key=by.__getitem__), min(by, key=by.__getitem__)
+    return (
+        "A new order from the other side at our price is taken to trade with us. If its owner marked it post-only it "
+        "would have stepped back, and the public feed does not show that mark. Suppose all of them had, except what was "
+        "left of an order that had just traded. Then the queue would fill "
+        f"{_ci_text(_size(b['dp_fill_pp']), '{:.1f}')} percentage points fewer of the orders (from {abs(by[least]):.1f} in "
+        f"{least} to {abs(by[most]):.1f} in {most}), and their markout would change by {_ci_text(b['dmk10_bps'])} bps. The gap "
+        f"would be {'wider' if b['gap_bps']['mean'] > gap['mean'] else 'narrower'}: {_ci_text(b['gap_bps'])} bps instead of "
+        f"{gap['mean']:+.2f}, and {b['median_stock_gap_bps']:+.2f} instead of {res['pooled']['median_stock_gap_bps']:+.2f} "
+        "for the median stock."
+    )
+
+
 def write(res: dict) -> str:
     meta, bt, pool, thr = res["meta"], res["by_ticker"], res["pooled"], res["throughput"]
     days, n_days, n_stocks = meta["days"], len(meta["days"]), len(bt)
     unmatched = sum(i["unmatched"] for i in res["days"].values())
     big = [t for t in bt if bt[t]["tick_class"] == "large-tick"]
     small = [t for t in bt if bt[t]["tick_class"] != "large-tick"]
+    part = max(bt, key=lambda t: bt[t]["in_part"]) if bt else ""
     mixed = {}  # stocks whose tick class changes from day to day (their price moved a lot)
     for t in bt:
         cls = [c["tick_class"] for c in res["cells"] if c["ticker"] == t]
@@ -562,9 +630,9 @@ def write(res: dict) -> str:
             f"**Answer.** Across {pool['n_cells']} stock-days, the touch-fill markout ten seconds after a fill is "
             f"higher than the FIFO-queue markout on {100 * pool['share_cells_gap_positive']:.0f}% of them. The "
             f"median stock's gap is {pool['median_stock_gap_bps']:+.2f} bps; averaged across the stocks each day it "
-            f"is {_ci_text(pool['gap_bps'])} bps (mean, and a 95% interval that resamples days)"
+            f"is {_ci_text(pool['gap_bps'])} bps (mean, and a 95% interval in which a day is one observation)"
             + (", pulled up by SIRI, a $6 stock whose one-cent tick is worth about 16 bps." if "SIRI" in bt else ".")
-            + _vs_2012(bt)
+            + _vs_2012(bt, pool["share_cells_gap_positive"])
         ),
         "",
         "## By stock",
@@ -577,8 +645,9 @@ def write(res: dict) -> str:
                     "price $": bt[t]["mean_price_usd"],
                     "spread (ticks)": bt[t]["spread_ticks"],
                     "days": bt[t]["days"],
-                    "P(fill) touch": bt[t]["p_fill"]["touch"],
-                    "P(fill) FIFO": bt[t]["p_fill"]["fifo"],
+                    "orders filled, touch / FIFO": f"{bt[t]['p_fill']['touch']:.2f} / {bt[t]['p_fill']['fifo']:.2f}",
+                    "shares filled, touch / FIFO": f"{bt[t]['shares']['touch']:.2f} / {bt[t]['shares']['fifo']:.2f}",
+                    "filled only in part, FIFO": f"{100 * bt[t]['in_part']:.0f}%",
                     "touch mk10 (bps)": bt[t]["mk10_bps"]["touch"]["mean"],
                     "FIFO mk10 (bps)": bt[t]["mk10_bps"]["fifo"]["mean"],
                     "gap (bps), 95% CI": _ci_text(bt[t]["gap_bps"]),
@@ -589,11 +658,16 @@ def write(res: dict) -> str:
             formats={
                 "price $": "{:,.0f}",
                 "spread (ticks)": "{:.2f}",
-                "P(fill) touch": "{:.2f}",
-                "P(fill) FIFO": "{:.2f}",
                 "touch mk10 (bps)": "{:+.2f}",
                 "FIFO mk10 (bps)": "{:+.2f}",
             },
+        ),
+        "",
+        (
+            "An order counts as filled if any of its 100 shares are. Whoever trades past our price would have had to trade with "
+            f"us first, but only for the shares they came with, and in {part} most trades are small: "
+            f"{100 * bt[part]['in_part']:.0f}% of the orders the queue fills there get only a part of their shares. Touch fills "
+            "every order whole. Markouts are per filled share."
         ),
         "",
         mp.picture("g_gap_heatmap", "Touch-minus-FIFO markout gap for every day and stock"),
@@ -606,7 +680,7 @@ def write(res: dict) -> str:
             "thinner queues."
             + (
                 " Some stocks sit near the line between the two: "
-                + _join([f"{t} is {bt[t]['tick_class']} on {k} of its {n} days" for t, (k, n) in mixed.items()])
+                + R.join([f"{t} is {bt[t]['tick_class']} on {k} of its {n} days" for t, (k, n) in mixed.items()])
                 + ". Each is pooled with the class of most of its days."
                 if mixed
                 else ""
@@ -702,6 +776,7 @@ def write(res: dict) -> str:
                 "regime, and they show NASDAQ's book only, not the consolidated market.",
                 "The hypothetical orders have no market impact, as in report 02.",
                 "Hidden orders are invisible until they trade, so their queue position is not modelled.",
+                _post_only_text(res),
                 "The day-level intervals rest on few days; they show the spread of results across days, not a "
                 "population estimate.",
             ]
@@ -777,7 +852,8 @@ def write_l2(res: dict) -> str:
                 else ""
             )
             + f". It agrees with FIFO on whether an order fills at all for {100 * pool['agrees']['mean']:.1f}% of "
-            "orders."
+            f"orders. Counted in shares instead of orders, the difference is {_ci_text(pool['dshares_pp'], '{:+.1f}')} "
+            "percentage points."
         ),
         "",
         R.table(
@@ -842,8 +918,8 @@ def write_l2(res: dict) -> str:
         "",
         R.bullets(
             [
-                "Pro rata is one L2 assumption among several; backtesters also use pessimistic (cancels always "
-                "behind) or probabilistic queue models, which would land elsewhere.",
+                "Pro rata is one L2 assumption among several. [Report 09](09_real_orders.md) tries the others, finds a "
+                "better one, and checks both the L2 models and the order-level queue against real orders.",
                 "Latency here delays placement and cancellation equally and leaves the decision's information "
                 "unchanged; it does not model a faster rival reacting to the same signal.",
                 "The orders have no market impact, and hidden liquidity is invisible until it trades.",

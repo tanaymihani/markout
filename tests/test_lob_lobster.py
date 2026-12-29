@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import numpy as np
 
+from markout.lob.facts import hidden_inside
 from markout.lob.lobster import (
     DUMMY_BID,
     Book,
+    Day,
     check_consistency,
     in_view,
     state_durations,
     state_index,
     time_average,
 )
-from markout.lob.synthetic import SyntheticExchange, random_stream
+from markout.lob.synthetic import SyntheticExchange, random_stream, seeded_exchange
 
 P, TICK = 1_000_000, 100
 
@@ -64,3 +66,13 @@ def test_time_average_matches_a_hand_computation():
     v = np.array([10.0, 20.0, 40.0])  # 10 on [0,1), 20 on [1,3), 40 from 3 on
     got = time_average(time, v, np.array([0.0, 0.5, 2.0]), np.array([3.0, 1.5, 4.0]))
     assert np.allclose(got, [(10 + 40) / 3, 15.0, 30.0])
+
+
+def test_hidden_trades_are_placed_against_the_quote_before_their_instant():
+    ex = seeded_exchange(levels=5, size=100)  # 999,900 bid, 1,000,100 asked
+    ex.hidden(36_000.0, 1_000_000, 50, 1)  # at the midpoint
+    ex.market(36_001.0, -1, 100)  # a seller takes the best bid,
+    ex.hidden(36_001.0, 999_900, 70, 1)  # then hidden shares at the same price, which by now lies inside the spread
+    day = Day("TEST", *ex.build())
+    assert day.book.best_bid[-2] < 999_900 < day.book.best_ask[-2]
+    assert hidden_inside(day) == 0.5

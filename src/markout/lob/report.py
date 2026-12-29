@@ -415,10 +415,13 @@ def section_data(res: dict) -> list[str]:
                     "**Fill models.** *Touch* (optimistic): filled by any print at our price. *FIFO queue* "
                     "(realistic): we join behind the displayed depth; later arrivals (tracked by order id) queue "
                     "behind us; cancels of anyone else shrink the queue ahead; visible executions consume the "
-                    "queue ahead first and the rest fills us; hidden executions are ignored because displayed "
-                    "orders have priority at the same price. *Trade-through* (pessimistic): we are last in line "
-                    "behind everyone, so only a print strictly beyond our price reaches us. In all three a print "
-                    "through our price or the opposite quote reaching it fills the order. An earlier version also "
+                    "queue ahead first and the rest fills us. Displayed orders trade before hidden ones at the same "
+                    "price, so a hidden execution at our price fills us once no displayed order is left there, and "
+                    "means nothing before that. *Trade-through* (pessimistic): we are last in line "
+                    "behind everyone, so only a print strictly beyond our price reaches us. Shares that trade through our "
+                    "price, or arrive on the other side at it, would have had to trade with us first, so they fill us in all "
+                    "three: *touch* fills the whole order at once, the other two only as many shares as came. (Up to version "
+                    "1.1 all three filled it whole.) Every piece of a fill is marked at its own time. An earlier version also "
                     'counted "the whole level is executed away" as a trade-through fill. That was dropped: when an '
                     "aggressor exactly clears the level, FIFO leaves us first in line but unfilled, so the rule made the "
                     "pessimistic model fill *more* often than FIFO for the small-tick stocks. Without it, "
@@ -1116,6 +1119,7 @@ def section_post_cross(res: dict) -> list[str]:
 def section_answer(res: dict) -> list[str]:
     meta = res["meta"]
     v = res["verdict"]
+    inside = [f["hidden_inside"] for f in res["facts"].values()]
     return [
         "## Does the signal survive realistic fills?",
         "",
@@ -1138,15 +1142,23 @@ def section_answer(res: dict) -> list[str]:
                 ),
                 (
                     "**Queue-model assumptions.** The queue ahead is an aggregate share count, not a list of "
-                    "orders. Any cancel of an id not seen joining after us is assumed to be ahead of us. Every "
-                    "visible execution at our price consumes the queue ahead first, whichever order it hit. A "
-                    "print through our price, or the opposite quote reaching it, fills the whole order. Orders "
+                    "orders, and any order not seen joining after us is assumed to stand ahead of us. A new order from "
+                    "the other side at our price is assumed to trade with us, although some would have stepped back "
+                    "([report 07](07_many_days.md) shows what changes if all of them did). Orders "
                     f"are cancelled when their price leaves the {meta['levels']} visible levels, because LOBSTER "
                     "records nothing deeper."
                 ),
                 (
+                    "**Better prices than displayed.** NASDAQ ranks some orders one tick better than it shows them, and "
+                    "its own feed gives the real price when they trade ([report 09](09_real_orders.md)). These files put "
+                    "every visible execution at the displayed price, so a few of them may have happened one tick better."
+                ),
+                (
                     "**Fees, rebates and hidden liquidity.** Exchange fees and maker rebates are excluded. Hidden "
-                    "executions are ignored by FIFO, and nearly all of them print inside the spread (midpoint orders)."
+                    "orders cannot be seen until they trade. "
+                    f"{pct(min(inside), 0)} to {pct(max(inside), 0)} of these trades, depending on the stock, are inside the "
+                    "spread that stood before them. Hidden orders tied to the midpoint would have moved with our "
+                    "quote, which the replay cannot know."
                 ),
                 "**Level-1 OFI.** Changes behind the best are invisible to e_n, as the flickering-quote window shows.",
             ]

@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from scipy.signal import lfilter
 
-from markout.evaluation.bootstrap import auto_block_length, mean_ci, sharpe_ci
+from markout.evaluation.bootstrap import auto_block_length, mean_ci, sharpe_ci, sharpe_diff_ci
 from markout.evaluation.dsr import sharpe
 
 TRUE_SR = 0.1  # per period (~1.6 annualized for daily data)
@@ -104,3 +104,62 @@ def test_nans_dropped_and_bad_arguments_rejected():
         sharpe_ci(x, level=1.5)
     with pytest.raises(ValueError):
         sharpe_ci(x, block=0.5)
+
+
+def _pair(rng: np.random.Generator, T: int, rho: float, sa: float, sb: float) -> tuple[np.ndarray, np.ndarray]:
+    """Two strategies with unit variance, correlation rho and Sharpe ratios sa and sb."""
+    z = rng.standard_normal((T, 2))
+    return z[:, 0] + sa, rho * z[:, 0] + math.sqrt(1 - rho**2) * z[:, 1] + sb
+
+
+def test_sharpe_diff_ci_coverage():
+    """Two strategies with correlation 0.8, T = 240. Measured offline over 1000 reps: 95.6% with a
+    true difference of 0.05 and 95.6% with none. With 250 reps the binomial SE is ~1.3%."""
+    for sa, sb in ((0.15, 0.10), (0.10, 0.10)):
+        hits = 0
+        for i in range(250):
+            a, b = _pair(np.random.default_rng(50_000 + i), 240, 0.8, sa, sb)
+            ci = sharpe_diff_ci(a, b, n_boot=1000, seed=i)
+            hits += ci["lo"] <= sa - sb <= ci["hi"]
+        assert 0.91 <= hits / 250 <= 0.99
+
+
+def test_pairing_makes_the_interval_narrower_than_two_separate_ones():
+    a, b = _pair(np.random.default_rng(1), 400, 0.95, 0.12, 0.10)
+    ci = sharpe_diff_ci(a, b, n_boot=2000, block=5.0)
+    assert ci["point"] == pytest.approx(sharpe(a) - sharpe(b))
+    alone = sharpe_ci(a, n_boot=2000, block=5.0)
+    assert ci["hi"] - ci["lo"] < 0.6 * (alone["hi"] - alone["lo"])
+    flip = sharpe_diff_ci(b, a, n_boot=2000, block=5.0)  # same resamples, opposite sign
+    assert (flip["lo"], flip["hi"]) == pytest.approx((-ci["hi"], -ci["lo"]))
+    same = sharpe_diff_ci(a, a, n_boot=200)
+    assert same["point"] == same["lo"] == same["hi"] == 0.0
+
+
+def test_sharpe_diff_ci_drops_incomplete_periods_and_rejects_unpaired_input():
+    a, b = _pair(np.random.default_rng(2), 100, 0.5, 0.1, 0.0)
+    a2, b2 = np.append(a, [np.nan, 9.0]), np.append(b, [9.0, np.nan])
+    assert sharpe_diff_ci(a2, b2, n_boot=300) == sharpe_diff_ci(a, b, n_boot=300)
+    with pytest.raises(ValueError):
+        sharpe_diff_ci(a, b[:-1])
+    with pytest.raises(ValueError):
+        sharpe_diff_ci(a[:2], b[:2])
+    with pytest.raises(ValueError):
+        sharpe_diff_ci(a, b, block=0.5)
+
+
+def test_rare_crashes_defeat_the_interval():
+    """Small gains and a crash about every 67 periods; the second strategy sits out a third of the
+    time. Measured offline: a nominal 95% interval covers the true gap 67% of the time (1000 reps)."""
+
+    def draw(rng: np.random.Generator, T: int) -> tuple[np.ndarray, np.ndarray]:
+        x = np.where(rng.random(T) < 0.015, -25 * rng.gamma(2, 0.5, T), 1 + 0.8 * rng.standard_normal(T))
+        return np.where(rng.random(T) < 0.33, 0.0, x), x
+
+    a, b = draw(np.random.default_rng(1), 4_000_000)
+    truth = sharpe(a) - sharpe(b)
+    hits = 0
+    for i in range(250):
+        ci = sharpe_diff_ci(*draw(np.random.default_rng(1000 + i), 240), n_boot=1000, seed=i)
+        hits += ci["lo"] <= truth <= ci["hi"]
+    assert 0.55 <= hits / 250 <= 0.80

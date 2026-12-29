@@ -47,8 +47,10 @@ class SyntheticExchange:
                 out[sz, k] = self.depth(side, p)
         return out
 
-    def _emit(self, t: float, typ: int, oid: int, size: int, price: int, direction: int) -> None:
-        self.rows.append((float(t), typ, oid, size, price, direction))
+    def _emit(
+        self, t: float, typ: int, oid: int, size: int, price: int, direction: int, improved: bool = False
+    ) -> None:
+        self.rows.append((float(t), typ, oid, size, price, direction, improved))
         self.books.append(self.snapshot())
 
     def _remove(self, oid: int, size: int) -> None:
@@ -98,6 +100,15 @@ class SyntheticExchange:
         self._remove(oid, size)
         self._emit(t, MsgType.EXECUTE, oid, size, price, side)
 
+    def improve(self, t: float, oid: int, size: int, price: int, printable: bool = True) -> None:
+        """A resting order trades at a better price than it shows (see `markout.lob.itch`): a trade at
+        `price`, unless another message prints it, and the shares leave the level where they stood."""
+        side, shown, left = self.orders[oid]
+        if printable:
+            self._emit(t, MsgType.HIDDEN, oid, size, price, side)
+        self._remove(oid, size)
+        self._emit(t, MsgType.CANCEL if size < left else MsgType.DELETE, oid, size, shown, side, True)
+
     def market(self, t: float, side: int, size: int) -> int:
         """Aggressive order of `side` (+1 buy): walks the opposite book in price-time
         priority, one type-4 message per resting order hit. Returns shares filled."""
@@ -108,6 +119,17 @@ class SyntheticExchange:
             self.execute(t, oid, take)
             done += take
         return done
+
+    def jump(self, t: float, side: int, size: int) -> int:
+        """A trade that breaks time priority: it hits the last order in the queue at the best
+        price of `side`, as a real feed sometimes shows. Returns shares filled."""
+        price = self.best(side)
+        if price is None:
+            return 0
+        oid = self.queues[side][price][-1]
+        take = min(size, self.orders[oid][2])
+        self.execute(t, oid, take)
+        return take
 
     def hidden(self, t: float, price: int, size: int, direction: int) -> None:
         """Execution of a hidden order (type 5): no change to displayed depth."""
@@ -124,7 +146,7 @@ class SyntheticExchange:
 
     # ------------------------------------------------------------------ output
     def build(self) -> tuple[Messages, Book]:
-        arr = np.array(self.rows, dtype=np.float64) if self.rows else np.zeros((0, 6))
+        arr = np.array(self.rows, dtype=np.float64) if self.rows else np.zeros((0, 7))
         messages = Messages(
             time=arr[:, 0].astype(np.float64),
             type=arr[:, 1].astype(np.int8),
@@ -132,6 +154,7 @@ class SyntheticExchange:
             size=np.array([r[3] for r in self.rows], dtype=np.int64),
             price=np.array([r[4] for r in self.rows], dtype=np.int64),
             direction=arr[:, 5].astype(np.int8),
+            improved=arr[:, 6].astype(bool),
         )
         b = np.stack(self.books) if self.books else np.zeros((0, 4, self.levels), np.int64)
         book = Book(*(np.ascontiguousarray(b[:, k, :]) for k in range(4)))
@@ -139,7 +162,7 @@ class SyntheticExchange:
 
 
 # One random action: (kind, side, price offset in ticks, size, pick, time step).
-KINDS = ("submit", "cancel", "delete", "market", "hidden", "cross", "halt")
+KINDS = ("submit", "cancel", "delete", "market", "hidden", "cross", "halt", "jump", "improve")
 SIZES = (1, 50, 100, 100, 200, 300, 500)
 
 
@@ -182,6 +205,11 @@ def apply_action(
         ex.hidden(t, bb + tick * (pick % (steps + 1)), size, side)
     elif kind == "cross":
         ex.cross_trade(t, own, size)
+    elif kind == "jump":
+        ex.jump(t, side, size)
+    elif kind == "improve":  # someone in the best queue ranked a tick better than shown
+        oid = ex.queues[side][own][pick % len(ex.queues[side][own])]
+        ex.improve(t, oid, min(size, ex.orders[oid][2]), own + side * tick, printable=pick % 3 > 0)
     else:
         ex.halt(t, (-1, 0, 1)[pick % 3])
 
@@ -198,13 +226,21 @@ def seeded_exchange(
 
 
 def random_stream(
-    rng: np.random.Generator, n_events: int = 400, levels: int = 5, mid: int = 1_000_000, tick: int = 100
+    rng: np.random.Generator,
+    n_events: int = 400,
+    levels: int = 5,
+    mid: int = 1_000_000,
+    tick: int = 100,
+    jumps: float = 0.02,
+    better: float = 0.02,
 ) -> tuple[Messages, Book]:
     """A random but valid event stream: submits near the touch, partial cancels,
     deletes, marketable orders that walk the book, hidden prints, rare cross trades and
-    halts. Few levels make orders leave the visible range often."""
+    halts, a share `jumps` of trades that break time priority and a share `better` of trades
+    at a better price than displayed (both 0 = a strict queue). Few levels make orders leave
+    the visible range often."""
     ex = seeded_exchange(levels, mid, tick)
-    probs = np.array([0.45, 0.15, 0.20, 0.15, 0.04, 0.005, 0.005])
+    probs = np.array([0.45, 0.15, 0.20, 0.15, 0.04, 0.005, 0.005, jumps, better])
     t = 34_200.0
     for _ in range(n_events):
         if rng.random() < 0.7:  # the rest share a timestamp, as in real data

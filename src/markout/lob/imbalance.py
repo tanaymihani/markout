@@ -20,8 +20,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
 
 from markout.lob.lobster import SESSION, SPLIT, Day, state_index
 
@@ -81,6 +79,10 @@ class ImbalanceFit:
 
 
 def fit_imbalance(s: Samples, split: float = SPLIT, bins: int = 10) -> ImbalanceFit:
+    # imported here because the toolkit uses `queue_imbalance` without the research extra
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+
     train = (s.time < split) & (s.resolve < split)
     test = s.time >= split
     X = s.imbalance[:, None]

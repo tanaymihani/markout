@@ -1,4 +1,5 @@
-"""Stationary block bootstrap confidence intervals for the Sharpe ratio and the mean.
+"""Stationary block bootstrap confidence intervals for the Sharpe ratio, a difference of two
+Sharpe ratios, and the mean.
 
 References
 ----------
@@ -36,6 +37,17 @@ Coverage of the nominal-95% Sharpe interval in simulations with a known true Sha
     AR(1) phi = 0.5, T = 1000 .................. 93.7%   (300 replications)
     AR(1) phi = 0.5, T = 240, iid bootstrap .... 69%     (600 replications)
 
+The interval for a difference of two Sharpe ratios (`sharpe_diff_ci`), same settings, T = 240:
+
+    normal, correlation 0.8, true gap 0.05 ..... 95.6%   (1000 replications)
+    normal, correlation 0.8, no gap ............ 95.6%   (1000 replications)
+    the same with AR(1) phi = 0.3 .............. 93.2%   (600 replications)
+    small gains, a crash every ~67 periods ..... 67%     (1000 replications)
+
+The last line is the warning: when a few crashes decide the Sharpe ratio, a sample of 240
+periods can hold two of them or eight, no resampling of it can tell, and every interval in
+this module is far too narrow. Report 06 measures this on its own data.
+
 So the intervals are close to nominal for weakly dependent PnL, and they get narrower
 than nominal when dependence is strong and the sample is short. Block bootstrap
 variance is biased down in finite samples, and no block-length rule we tried (2x
@@ -46,7 +58,7 @@ tests in tests/test_evaluation_bootstrap.py check these properties.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -79,6 +91,44 @@ def _rows_mean(Y: np.ndarray) -> np.ndarray:
     return Y.mean(axis=1)
 
 
+def _resamples(T: int, block: float, n_boot: int, seed: int) -> Iterator[np.ndarray]:
+    """Stationary-bootstrap day indices, `n_boot` rows in memory-bounded chunks."""
+    # arch annotates block_size as int, but the stationary bootstrap takes a real-valued expected
+    # block length; rounding it here would change every reported interval.
+    bs = StationaryBootstrap(block, np.arange(T), seed=seed)  # type: ignore[arg-type]
+    chunk = max(1, _CHUNK_ELEMS // T)
+    for start in range(0, n_boot, chunk):
+        yield np.stack([bs.update_indices() for _ in range(min(chunk, n_boot - start))])
+
+
+def _interval(point: float, draws: np.ndarray, level: float, block: float, T: int) -> dict[str, Any]:
+    ok = draws[~np.isnan(draws)]
+    alpha = 1.0 - level
+    lo, hi = np.quantile(ok, [alpha / 2, 1 - alpha / 2]) if ok.size else (np.nan, np.nan)
+    return {
+        "point": float(point),
+        "lo": float(lo),
+        "hi": float(hi),
+        "block": float(block),
+        "level": float(level),
+        "n_boot": int(draws.size),
+        "n_valid": int(ok.size),
+        "se": float(ok.std(ddof=1)) if ok.size > 1 else float("nan"),
+        "T": int(T),
+    }
+
+
+def _check(level: float, n_boot: int, T: int, block: float) -> None:
+    if not 0 < level < 1:
+        raise ValueError(f"level must be in (0, 1), got {level}")
+    if n_boot < 1:
+        raise ValueError(f"n_boot must be >= 1, got {n_boot}")
+    if T < 3:
+        raise ValueError(f"need at least 3 observations to bootstrap, got {T}")
+    if block < 1:
+        raise ValueError(f"expected block length must be >= 1, got {block}")
+
+
 def _bootstrap(
     r: ArrayLike1D,
     point_fn: Callable[[np.ndarray], float],
@@ -88,42 +138,11 @@ def _bootstrap(
     block: float | None,
     seed: int,
 ) -> dict[str, Any]:
-    if not 0 < level < 1:
-        raise ValueError(f"level must be in (0, 1), got {level}")
-    if n_boot < 1:
-        raise ValueError(f"n_boot must be >= 1, got {n_boot}")
     x = _as_1d(r)
-    T = x.size
-    if T < 3:
-        raise ValueError(f"need at least 3 observations to bootstrap, got {T}")
+    _check(level, n_boot, x.size, 1.0 if block is None else block)
     block = auto_block_length(x) if block is None else float(block)
-    if block < 1:
-        raise ValueError(f"expected block length must be >= 1, got {block}")
-
-    # arch annotates block_size as int, but the stationary bootstrap takes a real-valued expected
-    # block length; rounding it here would change every reported interval.
-    bs = StationaryBootstrap(block, x, seed=seed)  # type: ignore[arg-type]
-    draws = np.empty(n_boot)
-    chunk = max(1, _CHUNK_ELEMS // T)
-    for start in range(0, n_boot, chunk):
-        m = min(chunk, n_boot - start)
-        idx = np.stack([bs.update_indices() for _ in range(m)])
-        draws[start : start + m] = rows_fn(x[idx])
-
-    ok = draws[~np.isnan(draws)]
-    alpha = 1.0 - level
-    lo, hi = np.quantile(ok, [alpha / 2, 1 - alpha / 2]) if ok.size else (np.nan, np.nan)
-    return {
-        "point": float(point_fn(x)),
-        "lo": float(lo),
-        "hi": float(hi),
-        "block": float(block),
-        "level": float(level),
-        "n_boot": int(n_boot),
-        "n_valid": int(ok.size),
-        "se": float(ok.std(ddof=1)) if ok.size > 1 else float("nan"),
-        "T": int(T),
-    }
+    draws = np.concatenate([rows_fn(x[idx]) for idx in _resamples(x.size, block, n_boot, seed)])
+    return _interval(point_fn(x), draws, level, block, x.size)
 
 
 def sharpe_ci(
@@ -158,3 +177,31 @@ def mean_ci(
     Same parameters and return keys as `sharpe_ci`.
     """
     return _bootstrap(r, lambda v: float(np.mean(v)), _rows_mean, level, n_boot, block, seed)
+
+
+def sharpe_diff_ci(
+    a: ArrayLike1D,
+    b: ArrayLike1D,
+    level: float = 0.95,
+    n_boot: int = 5000,
+    block: float | None = None,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Stationary-bootstrap percentile CI for sharpe(a) - sharpe(b), two strategies over the same periods.
+
+    Both are resampled with the same periods, so whatever they share (the same market, often most of
+    the same trades) stays paired. Two separate intervals that overlap say much less: they ignore it.
+
+    Parameters are those of `sharpe_ci`; a period where either value is NaN is dropped. `block` None
+    uses the longer of the two Politis-White lengths. Same return keys, per period: multiply point,
+    lo and hi by the square root of the periods in a year to annualize.
+    """
+    x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    if x.ndim != 1 or x.shape != y.shape:
+        raise ValueError(f"need two series over the same periods, got shapes {x.shape} and {y.shape}")
+    ok = np.isfinite(x) & np.isfinite(y)
+    x, y = x[ok], y[ok]
+    _check(level, n_boot, x.size, 1.0 if block is None else block)
+    block = max(auto_block_length(x), auto_block_length(y)) if block is None else float(block)
+    draws = np.concatenate([_rows_sharpe(x[i]) - _rows_sharpe(y[i]) for i in _resamples(x.size, block, n_boot, seed)])
+    return _interval(sharpe(x) - sharpe(y), draws, level, block, x.size)

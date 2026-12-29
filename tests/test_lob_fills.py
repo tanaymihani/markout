@@ -14,7 +14,7 @@ import pytest
 
 from markout.lob.fills import ALL_MODELS, MODELS, End, Fills, Orders, simulate
 from markout.lob.lobster import check_consistency
-from markout.lob.synthetic import SyntheticExchange, random_stream
+from markout.lob.synthetic import SyntheticExchange, random_stream, seeded_exchange
 
 P, TICK = 1_000_000, 100
 BUY, SELL = 1, -1
@@ -131,6 +131,73 @@ def test_l2_misses_fills_when_the_cancels_were_ahead():
     assert one(r["l2"])["filled_qty"] == 0  # 125 - 100 = 25 still "ahead"
 
 
+def test_an_order_behind_us_that_trades_out_of_turn_does_not_move_us_up():
+    ex = base()
+    ex.submit(1.0, BUY, P, 300)  # A, ahead of us
+    place = here(ex)
+    b = ex.submit(2.0, BUY, P, 100)  # B, behind us
+    ex.execute(3.0, b, 100)  # B trades first: a priority the feed does not show
+    ex.market(4.0, SELL, 250)  # 250 of A: 50 still ahead of us
+    far_message(ex, 100.0)
+    r = run(ex, place, BUY, P)
+    assert one(r["fifo"])["filled_qty"] == 0  # taking B's 100 out of the queue ahead would have filled us
+    assert one(r["touch"])["fill_time"] == 3.0
+
+
+def test_a_sweep_printed_out_of_queue_order_still_fills_us():
+    def scenario(gap: float) -> dict:
+        ex = base()
+        a = ex.submit(1.0, BUY, P, 200)  # A, ahead of us
+        place = here(ex)
+        b = ex.submit(2.0, BUY, P, 300)  # B, behind us
+        ex.execute(3.0, b, 70)
+        ex.execute(3.0 + gap, a, 200)
+        far_message(ex, 100.0)
+        return one(run(ex, place, BUY, P)["fifo"])
+
+    same = scenario(0.0)  # one order took A and 70 of B: we were between them
+    assert (same["filled_qty"], same["fill_time"], same["end_reason"]) == (70, 3.0, End.TIMEOUT)
+    assert scenario(0.001)["filled_qty"] == 0  # two separate trades: B jumped, then A traded
+
+
+def test_l2_power_moves_cancels_behind_us():
+    ex = base()
+    ex.submit(1.0, BUY, P, 300)  # A, ahead of us
+    place = here(ex)
+    b = ex.submit(2.0, BUY, P, 100)  # B, behind us
+    ex.cancel(3.0, b, 80)
+    ex.market(4.0, SELL, 260)  # 260 of A
+    far_message(ex, 100.0)
+    m, book = ex.build()
+    o = Orders.make([place], BUY, P)
+
+    def filled(power: float) -> int:
+        return int(simulate(m, book, o, "l2", engine="python", l2_power=power).filled_qty[0])
+
+    # share of the cancel taken from ahead: (300/400)^n
+    assert filled(1.0) == 20  # 300 - 60 = 240 ahead
+    assert filled(2.0) == 5  # 300 - 45 = 255 ahead
+    assert filled(math.inf) == 0  # nothing taken from ahead: right here, B was behind us
+    for bad in (0.0, -1.0, math.nan):
+        with pytest.raises(ValueError):
+            filled(bad)
+
+
+def test_l2_cancel_larger_than_what_is_behind_comes_from_ahead():
+    ex = base()
+    a = ex.submit(1.0, BUY, P, 300)
+    place = here(ex)
+    ex.submit(2.0, BUY, P, 100)  # 100 behind us
+    ex.cancel(3.0, a, 250)  # must take at least 150 from ahead of us
+    ex.market(4.0, SELL, 150)  # A's last 50, then B
+    far_message(ex, 100.0)
+    m, book = ex.build()
+    o = Orders.make([place], BUY, P)
+    r = {n: int(simulate(m, book, o, "l2", engine="python", l2_power=n).filled_qty[0]) for n in (1.0, math.inf)}
+    assert r[math.inf] == 0  # 300 - 150 = 150 ahead, all of it traded
+    assert r[1.0] == 37  # 300 - 187.5 = 112.5 ahead
+
+
 def test_l2_shares_trade_through_and_quote_rules():
     ex = base()
     ex.submit(1.0, BUY, P, 500)
@@ -141,15 +208,24 @@ def test_l2_shares_trade_through_and_quote_rules():
     assert {m: one(r[m])["filled_qty"] for m in ALL_MODELS} == dict.fromkeys(ALL_MODELS, 100)
 
 
-def test_hidden_executions_are_ignored_by_fifo_and_through():
-    ex = base()
-    ex.submit(1.0, BUY, P, 100)
+@pytest.mark.parametrize("side", [BUY, SELL])
+def test_a_hidden_trade_at_our_price_reaches_us_once_the_displayed_orders_there_have_gone(side):
+    ex = SyntheticExchange()
+    ex.submit(0.0, -side, P + side * TICK, 500)
+    ex.submit(0.0, side, P - side * TICK, 500)
+    ex.submit(1.0, side, P, 100)
     place = here(ex)
-    ex.hidden(2.0, P, 500, BUY)  # a hidden buy order at P was hit
+    ex.hidden(
+        2.0, P, 500, BUY
+    )  # 100 displayed shares still stand at P, so this went to a hidden order of the other side
+    ex.market(3.0, -side, 100)  # takes them ...
+    ex.hidden(3.0, P, 60, BUY)  # ... and goes on to a hidden order at P: a displayed one, ours, would have come first
     far_message(ex, 100.0)
-    r = run(ex, place, BUY, P)
-    assert one(r["fifo"])["filled_qty"] == 0
-    assert one(r["through"])["filled_qty"] == 0
+    r = run(ex, place, side, P)
+    for model in ("fifo", "l2"):
+        f = one(r[model])
+        assert (f["filled_qty"], f["fill_time"], f["end_reason"]) == (60, 3.0, End.TIMEOUT)
+    assert one(r["through"])["filled_qty"] == 0  # always last in line, behind hidden orders too
     touch = one(r["touch"])  # the optimist counts any print at our price
     assert (touch["filled_qty"], touch["fill_time"]) == (100, 2.0)
 
@@ -192,6 +268,89 @@ def test_opposite_quote_reaching_our_price_fills_every_model():
     r = run(ex, place, BUY, P)
     for model in MODELS:
         assert one(r[model])["fill_time"] == 3.0
+
+
+def alone_at_p() -> tuple[SyntheticExchange, int]:
+    """We joined behind 100 shares that have since been cancelled: the next seller has to trade with us first."""
+    ex = base()
+    a = ex.submit(1.0, BUY, P, 100)
+    place = here(ex)
+    ex.delete(2.0, a)
+    return ex, place
+
+
+def pieces(f: Fills) -> list[tuple[int, int]]:
+    return list(zip(f.part_qty.tolist(), f.part_idx.tolist()))
+
+
+def test_a_small_trade_past_our_price_fills_only_its_own_shares():
+    ex, place = alone_at_p()
+    ex.market(3.0, SELL, 7)  # prints at P - 1 tick
+    small = here(ex)
+    ex.market(4.0, SELL, 40)
+    far_message(ex, 100.0)
+    r = run(ex, place, BUY, P)
+    assert {m: one(r[m])["filled_qty"] for m in ALL_MODELS} == {"touch": 100, "fifo": 47, "through": 47, "l2": 47}
+    assert pieces(r["fifo"]) == [(7, small), (40, small + 1)]
+    assert pieces(r["touch"]) == [(100, small)]  # the naive rule fills everything at once
+    assert (one(r["fifo"])["fill_time"], one(r["fifo"])["end_reason"]) == (4.0, End.TIMEOUT)
+
+
+def test_an_opposite_order_at_our_price_brings_only_its_own_shares():
+    for shares, got in ((30, 30), (500, 100)):
+        ex, place = alone_at_p()
+        ex.submit(3.0, SELL, P, shares)
+        far_message(ex, 100.0)
+        r = run(ex, place, BUY, P)
+        assert {m: one(r[m])["filled_qty"] for m in ALL_MODELS} == {
+            "touch": 100,
+            "fifo": got,
+            "through": got,
+            "l2": got,
+        }
+
+
+def test_a_buyer_who_takes_an_offer_below_our_bid_brings_us_nothing():
+    ex = SyntheticExchange()
+    ex.submit(0.0, SELL, P + TICK, 500)
+    ex.submit(0.0, BUY, P - 3 * TICK, 500)
+    a = ex.submit(1.0, BUY, P, 100)
+    place = here(ex)
+    ex.delete(2.0, a)
+    ex.submit(3.0, SELL, P - TICK, 30)  # a seller who would have met our bid
+    ex.market(4.0, BUY, 30)  # trades below our price, but with a buyer
+    far_message(ex, 100.0)
+    assert one(run(ex, place, BUY, P)["fifo"])["filled_qty"] == 30
+
+
+@pytest.mark.parametrize("side", [BUY, SELL])
+def test_a_hidden_trade_past_our_price_counts_whatever_side_the_feed_gives_it(side):
+    ex = base()
+    a = ex.submit(1.0, side, P, 100)
+    place = here(ex)
+    ex.delete(2.0, a)
+    ex.hidden(3.0, P - side * TICK, 25, BUY)  # the feed marks every hidden trade as a buy
+    far_message(ex, 100.0)
+    r = run(ex, place, side, P)
+    assert {m: one(r[m])["filled_qty"] for m in ALL_MODELS} == {"touch": 100, "fifo": 25, "through": 25, "l2": 25}
+
+
+def test_the_pieces_of_a_fill_add_up_and_never_exceed_what_came():
+    m, b = random_stream(np.random.default_rng(11), n_events=3000)
+    idx = np.arange(20, len(m) - 50, 9)
+    side = np.where(np.arange(len(idx)) % 2, BUY, SELL).astype(np.int8)
+    price = np.where(side > 0, b.bid_price[idx, 0], b.ask_price[idx, 0])
+    orders = Orders.make(idx, side, price, 100, 20.0)
+    for model in ALL_MODELS:
+        f = simulate(m, b, orders, model, engine="python")
+        assert np.array_equal(np.bincount(f.part_order, f.part_qty, len(orders)), f.filled_qty), model
+        assert np.all(f.part_qty > 0) and np.all(np.diff(f.part_idx) >= 0)
+        last = np.full(len(orders), -1)
+        last[f.part_order] = f.part_idx  # the later piece wins
+        assert np.array_equal(last, f.fill_idx)
+        if model != "touch":
+            assert np.all(f.part_qty <= m.size[f.part_idx]), model
+    assert len(f.part_qty) > (f.filled_qty > 0).sum()  # some orders were filled in several pieces
 
 
 def test_level_exit_when_price_leaves_ten_visible_levels():
@@ -298,3 +457,25 @@ def test_latency_delays_the_order_but_keeps_the_decision_price():
     )
     zero = sample_orders(day, every=2.0, max_wait=10.0, session=window, latency=0.0)
     assert np.array_equal(zero.orders.place_idx, now.orders.place_idx)  # no latency: as before
+
+
+@pytest.mark.parametrize(
+    ("ahead", "behind", "leave", "power"),
+    [((300,), (100, 7), (2, 0, 1), 1.0), ((50,), (200,), (0, 1), 2.0), ((100,), (200,), (1, 0), 3.0)],
+)
+def test_l2_rounding_error_never_costs_a_share(ahead, behind, leave, power):
+    """Everyone else at our price cancels, so the next trade of our size must fill us completely. Before
+    1.2 the estimate of the shares left ahead was 1e-14 instead of 0 here, and 99 of 100 filled."""
+    ex = seeded_exchange(levels=5, size=1000)
+    px = ex.best(1) + 100
+    others = [ex.submit(34_300.0, 1, px, q) for q in ahead]
+    at = len(ex.rows) - 1
+    ex.submit(34_301.0, 1, px, 100)  # ours
+    others += [ex.submit(34_302.0, 1, px, q) for q in behind]
+    for k in leave:
+        ex.delete(34_303.0, others[k])
+    ex.market(34_304.0, -1, 100)
+    messages, book = ex.build()
+    ours = Orders.make(np.array([at]), 1, px, 100, 60.0, in_feed=True)
+    for engine in ("python", "auto"):
+        assert simulate(messages, book, ours, "l2", engine, l2_power=power).filled_qty[0] == 100

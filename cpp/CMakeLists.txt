@@ -21,7 +21,7 @@ endif()
 find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 find_package(pybind11 CONFIG REQUIRED)
 
-pybind11_add_module(_queue_sim bindings.cpp queue_sim.cpp)
+pybind11_add_module(_queue_sim bindings.cpp queue_sim.cpp match_cancels.cpp)
 target_include_directories(_queue_sim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Some Command Line Tools installs ship a stub usr/include/c++/v1 next to clang that

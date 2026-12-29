@@ -16,6 +16,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from markout.lob.fills import ALL_MODELS, Fills, Orders, cpp_available, simulate
+from markout.lob.l2 import match_cancels, match_cancels_python, match_sizes
 from markout.lob.lobster import TICKERS, available, load_day
 from markout.lob.markouts import sample_orders
 from markout.lob.synthetic import KINDS, SIZES, apply_action, random_stream, seeded_exchange
@@ -26,7 +27,8 @@ TICK = 100
 
 # weights: mostly joining the touch and marketable orders, which is what moves queues;
 # halts (which end every live order) and auction crosses are rare
-KIND_WEIGHTS = {"submit": 12, "cancel": 3, "delete": 4, "market": 10, "hidden": 2, "cross": 1, "halt": 1}
+KIND_WEIGHTS = {"submit": 12, "cancel": 3, "delete": 4, "market": 10, "hidden": 2, "jump": 3, "improve": 2}
+KIND_WEIGHTS |= {"cross": 1, "halt": 1}
 assert set(KIND_WEIGHTS) == set(KINDS)
 
 action = st.tuples(
@@ -61,14 +63,23 @@ def orders_for(data, messages, book, k_max: int = 25) -> Orders:
     price = best - side.astype(np.int64) * off * TICK
     size = data.draw(st.lists(st.sampled_from([1, 100, 100, 250]), min_size=k, max_size=k))
     wait = data.draw(st.lists(st.sampled_from([0.0, 0.25, 1.0, 5.0, 30.0, 1e6]), min_size=k, max_size=k))
-    return Orders.make(idx, side, price, np.array(size), np.array(wait))
+    real = data.draw(st.lists(st.booleans(), min_size=k, max_size=k))
+    return Orders.make(idx, side, price, np.array(size), np.array(wait), np.array(real))
 
 
-def assert_identical(messages, book, orders) -> None:
-    for model in ALL_MODELS:
-        ref = simulate(messages, book, orders, model, engine="python")
-        got = simulate(messages, book, orders, model, engine="cpp")
-        for field in Fills.FIELDS:
+RUNS = [(model, 1.0) for model in ALL_MODELS] + [("l2", 3.0)]
+MORE_POWERS = [("l2", 0.5), ("l2", float("inf"))]  # random streams only: the Python reference is slow on real days
+
+
+def assert_identical(messages, book, orders, runs=(*RUNS, *MORE_POWERS)) -> None:
+    matched = match_cancels(messages, book, engine="cpp")
+    assert np.array_equal(matched, match_cancels_python(messages, book))
+    whole, shared = (0.0, 1.0), (0.025, 0.953)
+    with_matches = [("l2", 1.0, matched, whole), ("l2", 1.0, match_sizes(messages), shared)]
+    for model, power, cancels, split in [(*r, None, whole) for r in runs] + with_matches:
+        ref = simulate(messages, book, orders, model, "python", power, cancels, split)
+        got = simulate(messages, book, orders, model, "cpp", power, cancels, split)
+        for field in (*Fills.FIELDS, *Fills.PARTS):  # what every order got, and every single piece of it
             a, b = getattr(ref, field), getattr(got, field)
             assert a.dtype == b.dtype, (model, field)
             if a.dtype.kind == "f":  # compare bit patterns: NaN == NaN, -0.0 != 0.0
@@ -93,7 +104,7 @@ def test_seeded_streams_with_many_concurrent_orders(seed):
     price = (
         np.where(side > 0, book.bid_price[idx, 0], book.ask_price[idx, 0]) - side * rng.choice([0, 0, 1, 3], k) * TICK
     )
-    orders = Orders.make(idx, side, price, rng.choice([1, 100, 300], k), rng.uniform(0, 60, k))
+    orders = Orders.make(idx, side, price, rng.choice([1, 100, 300], k), rng.uniform(0, 60, k), rng.random(k) < 0.5)
     assert_identical(messages, book, orders)
 
 
@@ -103,7 +114,7 @@ def test_seeded_streams_with_many_concurrent_orders(seed):
 def test_real_days_match_python(ticker):
     day = load_day(ticker)
     orders = sample_orders(day).orders  # the exact order set behind report 02
-    assert_identical(day.messages, day.book, orders)
+    assert_identical(day.messages, day.book, orders, RUNS)
 
 
 def test_empty_orders_and_bad_input():
@@ -129,6 +140,7 @@ def test_empty_orders_and_bad_input():
         order_price=np.array([book.bid_price[0, 0]]),
         order_size=np.array([100]),
         max_wait=np.array([1.0]),
+        own=np.array([-9]),
         model=1,
     )
     assert _queue_sim.simulate(**good)["filled_qty"].shape == (1,)
@@ -138,6 +150,11 @@ def test_empty_orders_and_bad_input():
         _queue_sim.simulate(**{**good, "size": messages.size[:-1]})
     with pytest.raises(ValueError):
         _queue_sim.simulate(**{**good, "model": 4})  # 0-3: touch, fifo, through, l2
+    for bad_power in (0.0, -1.0, float("nan")):
+        with pytest.raises(ValueError):
+            _queue_sim.simulate(**{**good, "l2_power": bad_power})
+    with pytest.raises(ValueError):
+        _queue_sim.simulate(**{**good, "if_ahead": 1.5})
 
 
 def test_auto_engine_uses_cpp():

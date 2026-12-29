@@ -41,7 +41,7 @@ def macos_libcxx() -> list[str]:
 
 engine = Pybind11Extension(
     "markout.lob._queue_sim",
-    ["cpp/bindings.cpp", "cpp/queue_sim.cpp"],
+    ["cpp/bindings.cpp", "cpp/match_cancels.cpp", "cpp/queue_sim.cpp"],
     include_dirs=["cpp"],
     cxx_std=17,
     extra_compile_args=FLAGS + macos_libcxx(),

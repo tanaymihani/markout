@@ -44,6 +44,11 @@ def prob(p: float | None) -> str:
     return f"{p:.3f}"
 
 
+def join(items: Sequence[str]) -> str:
+    """a, b and c."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def usd(x: float | None) -> str:
     if x is None or (isinstance(x, float) and not math.isfinite(x)):
         return "n/a"

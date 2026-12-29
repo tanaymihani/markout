@@ -12,7 +12,7 @@ ITCH message -> LOBSTER type:
     X     partial cancel              2 cancel
     D     delete                      3 delete
     E     execution                   4 execute (visible)
-    C     execution with price        4, at the resting order's limit price (where the depth changes)
+    C     execution with price        4 at the displayed price, otherwise see below
     U     replace                     3 delete of the old order, then 1 submit of the new one
                                         (a replaced order loses its place in the queue)
     P     execution of a hidden order 5 (NASDAQ reports the side as 'B' for these since 2014)
@@ -20,9 +20,20 @@ ITCH message -> LOBSTER type:
     H     trading action              7, price -1 halt, 0 quotation only or paused, 1 resume
 Events before 09:30 and after 16:00 only update the book.
 
+An order can rank at a better price than it shows: one that would lock another market is displayed a tick
+away from its limit. Message C then gives the price it really traded at. Nothing traded at the displayed
+price, so such an execution becomes two rows: a trade at the real price (type 5, with the order's id), and
+the order leaving the level where it was displayed (type 2 or 3, marked in the extra column `improved`).
+If the message is not printable, the feed reports the same trade through another message, the other
+order's or the cross, and only the second row is written. In ten sample days this is 1.5% of all executions.
+
 Correctness check: every execution, cancel, delete and replace must name an order added earlier
 the same day (books start empty every morning). `Stats.unmatched` counts those that don't; a
 correct parse of a full day has none.
+
+There are two engines. `parse` below is the readable reference; a day takes it two to three and a half
+minutes. `cpp/itch.hpp` writes the same rows in half a minute to a minute, and keeps the books of every
+stock on the way (`markout.lob.market` uses that). `convert` and `audit` take it when it is built.
 
     python -m markout.lob.itch data/raw/itch/01302019.NASDAQ_ITCH50.gz --tickers AAPL,MSFT
 """
@@ -33,13 +44,16 @@ import argparse
 import bisect
 import gzip
 import json
+import queue
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 from array import array
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
@@ -55,6 +69,7 @@ ITCH_RAW = RAW / "itch"
 OPEN_NS, CLOSE_NS = 34_200 * 10**9, 57_600 * 10**9  # 09:30 and 16:00, nanoseconds after midnight
 CHUNK = 1 << 24  # bytes of decompressed feed per read
 FLUSH_ROWS = 100_000  # rows buffered per ticker before they go to disk
+COLUMNS = (*MESSAGE_COLUMNS, "improved")
 
 # Message layouts (big-endian). The header is type, stock locate, tracking number and a 6-byte
 # timestamp in nanoseconds after midnight, read here as a 16-bit and a 32-bit half.
@@ -81,6 +96,7 @@ class Stats:
     rows: int = 0  # LOBSTER rows written (regular session, visible changes and trades)
     adds: int = 0
     executions: int = 0
+    improved: int = 0  # of the executions, those at a better price than displayed
     cancels: int = 0
     deletes: int = 0
     replaces: int = 0
@@ -99,10 +115,9 @@ class TickerBook:
         self.depth: dict[int, dict[int, int]] = {1: {}, -1: {}}  # side -> price -> displayed shares
         self.prices: dict[int, list[int]] = {1: [], -1: []}  # occupied prices per side, ascending
         self.last: tuple[int, ...] | None = None  # last written snapshot
-        self.msg = {c: array("q") for c in MESSAGE_COLUMNS}
+        self.msg = {c: array("q") for c in COLUMNS}
         self.book = array("q")
-        self.out_dir = out_dir
-        self._writers: dict[str, pq.ParquetWriter] = {}
+        self.writer = Writer(out_dir, ticker, levels) if out_dir else None
 
     # ---------------------------------------------------------------- book updates
     def _change(self, side: int, price: int, delta: int) -> None:
@@ -135,7 +150,9 @@ class TickerBook:
                 row += (DUMMY_BID, 0)
         return tuple(row)
 
-    def _row(self, ts: int, typ: int, ref: int, size: int, price: int, direction: int, trade: bool) -> None:
+    def _row(
+        self, ts: int, typ: int, ref: int, size: int, price: int, direction: int, trade: bool, improved: bool = False
+    ) -> None:
         """Write one LOBSTER row if the event is in the session and visible (or a trade)."""
         if not OPEN_NS <= ts < CLOSE_NS:
             return
@@ -150,6 +167,7 @@ class TickerBook:
         m["size"].append(size)
         m["price"].append(price)
         m["direction"].append(direction)
+        m["improved"].append(improved)
         self.book.extend(snap)
         self.stats.rows += 1
         if len(m["time"]) >= FLUSH_ROWS:
@@ -162,15 +180,23 @@ class TickerBook:
         self.stats.adds += 1
         self._row(ts, MsgType.SUBMIT, ref, shares, price, side, False)
 
-    def execute(self, ts: int, ref: int, shares: int, kind: str) -> None:
+    def execute(self, ts: int, ref: int, shares: int, kind: str, at: int | None = None, printable: bool = True) -> None:
+        """An execution at the displayed price, or at the price `at` of message C."""
         o = self.orders.get(ref)
         if o is None:
             self.stats.unmatched[kind] += 1
             return
         side, price, left = o
+        n, real = min(shares, left), price if at is None else at
+        if real != price and printable:
+            self._row(ts, MsgType.HIDDEN, ref, n, real, side, True)
         self._take(ref, o, shares)
         self.stats.executions += 1
-        self._row(ts, MsgType.EXECUTE, ref, min(shares, left), price, side, True)
+        if real != price:
+            self.stats.improved += 1
+            self._row(ts, MsgType.CANCEL if n < left else MsgType.DELETE, ref, n, price, side, False, True)
+        else:
+            self._row(ts, MsgType.EXECUTE, ref, n, price, side, True)
 
     def cancel(self, ts: int, ref: int, shares: int) -> None:
         o = self.orders.get(ref)
@@ -228,14 +254,33 @@ class TickerBook:
     # ---------------------------------------------------------------- output
     def arrays(self) -> tuple[dict[str, np.ndarray], np.ndarray]:
         """What is still buffered, as NumPy: message columns and an (n, 4 * levels) book."""
-        cols = {c: np.frombuffer(self.msg[c], dtype=np.int64) for c in MESSAGE_COLUMNS}
+        cols = {c: np.frombuffer(self.msg[c], dtype=np.int64) for c in COLUMNS}
         book = np.frombuffer(self.book, dtype=np.int64).reshape(-1, 4 * self.levels)
         return cols, book
 
     def flush(self) -> None:
-        if self.out_dir is None or not len(self.msg["time"]):
+        if self.writer is None or not len(self.msg["time"]):
             return
-        cols, book = self.arrays()
+        self.writer.write(*self.arrays())
+        self.msg = {c: array("q") for c in COLUMNS}
+        self.book = array("q")
+
+    def close(self) -> None:
+        self.flush()
+        if self.writer:
+            self.writer.close()
+
+
+class Writer:
+    """The two Parquet files of a stock's day, written in batches so that memory stays small."""
+
+    def __init__(self, out_dir: Path, ticker: str, levels: int):
+        self.out_dir, self.ticker = out_dir, ticker
+        fields = ("ask_price", "ask_size", "bid_price", "bid_size")
+        self.names = [f"{f}_{i}" for i in range(1, levels + 1) for f in fields]
+        self._files: dict[str, pq.ParquetWriter] = {}
+
+    def write(self, cols: dict[str, np.ndarray], book: np.ndarray) -> None:
         msgs = pa.table(
             {
                 "time": pa.array(cols["time"] / 1e9, pa.float64()),
@@ -244,28 +289,23 @@ class TickerBook:
                 "size": pa.array(cols["size"]),
                 "price": pa.array(cols["price"]),
                 "direction": pa.array(cols["direction"].astype(np.int8)),
+                "improved": pa.array(cols["improved"].astype(bool)),
             }
         )
-        names = [
-            f"{f}_{i}" for i in range(1, self.levels + 1) for f in ("ask_price", "ask_size", "bid_price", "bid_size")
-        ]
-        books = pa.table({n: pa.array(book[:, j]) for j, n in enumerate(names)})
+        books = pa.table({n: pa.array(book[:, j]) for j, n in enumerate(self.names)})
         for kind, table in (("messages", msgs), ("book", books)):
-            if kind not in self._writers:
-                path = self.out_dir / f"{self.stats.ticker}_{kind}.parquet"
-                self._writers[kind] = pq.ParquetWriter(path, table.schema, compression="zstd")
-            self._writers[kind].write_table(table)
-        self.msg = {c: array("q") for c in MESSAGE_COLUMNS}
-        self.book = array("q")
+            if kind not in self._files:
+                path = self.out_dir / f"{self.ticker}_{kind}.parquet"
+                self._files[kind] = pq.ParquetWriter(path, table.schema, compression="zstd")
+            self._files[kind].write_table(table)
 
     def close(self) -> None:
-        self.flush()
-        for w in self._writers.values():
-            w.close()
+        for f in self._files.values():
+            f.close()
 
 
 # -------------------------------------------------------------------------------- the stream
-def feed(path: Path):
+def feed(path: Path) -> Iterator[bytes]:
     """Decompressed chunks of a gzipped ITCH file (gzip runs in its own process, in parallel)."""
     if path.suffix != ".gz":
         with open(path, "rb") as f:
@@ -285,8 +325,106 @@ def feed(path: Path):
             yield chunk
 
 
+def read_ahead(chunks: Iterable[bytes], depth: int = 2) -> Iterator[bytes]:
+    """The same chunks, fetched by a thread, so the next one decompresses while the last one is worked on.
+
+    An error of the source surfaces here, and the thread ends when the reader stops early."""
+    ready: queue.Queue = queue.Queue(maxsize=depth)
+    stop = threading.Event()
+
+    def put(item) -> bool:
+        while not stop.is_set():
+            try:
+                ready.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def work() -> None:
+        try:
+            for chunk in chunks:
+                if not put((chunk, None)):
+                    return
+            put((None, None))
+        except BaseException as e:  # handed to the reader, who raises it
+            put((None, e))
+
+    thread = threading.Thread(target=work, name="itch-reader", daemon=True)
+    thread.start()
+    try:
+        while True:
+            chunk, error = ready.get()
+            if error is not None:
+                raise error
+            if chunk is None:
+                return
+            yield chunk
+    finally:
+        stop.set()
+        thread.join()
+
+
+def cpp_available() -> bool:
+    try:
+        from markout.lob import _itch  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _engine(engine: str) -> str:
+    if engine not in ("auto", "python", "cpp"):
+        raise ValueError("engine must be 'auto', 'python' or 'cpp'")
+    return ("cpp" if cpp_available() else "python") if engine == "auto" else engine
+
+
+def _write_cpp(
+    chunks: Iterable[bytes], tickers: list[str], levels: int, out_dir: Path
+) -> tuple[dict[str, Stats], dict]:
+    """What `parse(..., out_dir=...)` does, in C++: the same files and the same counts."""
+    from markout.lob import _itch
+
+    names = [t.upper() for t in tickers]
+    run = _itch.Converter(names, levels, OPEN_NS, CLOSE_NS)
+    writers = [Writer(out_dir, t, levels) for t in names]
+
+    def flush(least: int) -> None:
+        for k, w in enumerate(writers):
+            if run.waiting(k) >= least:
+                cols = run.take(k)
+                w.write(cols, cols.pop("book").reshape(-1, 4 * levels))
+
+    t0 = time.perf_counter()
+    try:
+        for chunk in read_ahead(chunks):
+            run.feed(chunk)
+            flush(FLUSH_ROWS)
+        run.finish()
+        flush(1)
+    finally:
+        for w in writers:
+            w.close()
+    seconds = time.perf_counter() - t0
+    all_stocks, total = run.stocks(), run.totals()["itch_messages"]
+    where = {s: k for k, s in enumerate(all_stocks["symbol"])}
+    stats = {}
+    for k, t in enumerate(names):
+        if (i := where.get(t)) is None:
+            continue
+        counts = {c: int(all_stocks[c][i]) for c in _COUNTS}
+        lost = dict(zip(("E", "C", "X", "D", "U"), all_stocks["unmatched"][i].tolist()))
+        stats[t] = Stats(
+            t, int(all_stocks["locate"][i]), int(all_stocks["messages"][i]), run.written(k), **counts, unmatched=lost
+        )
+    return stats, {"itch_messages": total, "seconds": seconds, "messages_per_s": total / max(seconds, 1e-9)}
+
+
+_COUNTS = ("adds", "executions", "improved", "cancels", "deletes", "replaces", "hidden", "crosses")
+
+
 def parse(chunks, tickers: list[str], levels: int = LEVELS, out_dir: Path | None = None, emit_all: bool = False):
-    """Run the feed through one book per ticker. Returns ({ticker: TickerBook}, day stats)."""
+    """The reference: run the feed through one book per ticker. Returns ({ticker: TickerBook}, day stats)."""
     wanted = {t.upper().encode().ljust(8) for t in tickers}
     books: dict[int, TickerBook] = {}
     watch = bytearray(65536)  # stock locate -> 1 if one of ours (the directory assigns locates)
@@ -333,8 +471,8 @@ def _event(buf, at, books, watch, wanted, by_name, levels, out_dir, emit_all) ->
         ref, shares = EXEC.unpack_from(buf, at)[5:7]
         b.execute(ts, ref, shares, "E")
     elif t == b"C":
-        ref, shares = EXEC_PX.unpack_from(buf, at)[5:7]
-        b.execute(ts, ref, shares, "C")
+        ref, shares, _, printable, price = EXEC_PX.unpack_from(buf, at)[5:10]
+        b.execute(ts, ref, shares, "C", price, printable == b"Y")
     elif t == b"X":
         ref, shares = CANCEL.unpack_from(buf, at)[5:7]
         b.cancel(ts, ref, shares)
@@ -358,15 +496,34 @@ REF_SHARES = struct.Struct(">QI")  # E, C, X: order ref, shares (at byte 11 of t
 ADD_TAIL = struct.Struct(">QcI")  # A, F: order ref, side, shares
 REPL_TAIL = struct.Struct(">QQI")  # U: old ref, new ref, shares
 REF = struct.Struct(">Q")  # D
+AUDIT = (
+    "itch_messages",
+    "by_type",
+    "unmatched",
+    "orders_left_at_end",
+    "peak_live_orders",
+    "seconds",
+    "messages_per_s",
+)
 
 
-def audit(chunks) -> dict:
+def audit(chunks: Iterable[bytes], engine: str = "auto") -> dict:
     """Track every order of every stock through a whole feed and count references to unknown orders.
 
     The conversion above checks the stocks it converts; this checks the file: every execution
     (E, C), cancel (X), delete (D) and replace (U) of the day, for all symbols, must name an
     order that was added (A, F, or a replace) earlier and still has shares left.
     """
+    if _engine(engine) == "cpp":
+        from markout.lob import _itch
+
+        run, t0 = _itch.Converter([], 1, OPEN_NS, CLOSE_NS), time.perf_counter()
+        for chunk in read_ahead(chunks):
+            run.feed(chunk)
+        run.finish()
+        seconds, out = time.perf_counter() - t0, run.totals()
+        out |= {"seconds": seconds, "messages_per_s": out["itch_messages"] / max(seconds, 1e-9)}
+        return {k: out[k] for k in AUDIT}
     live: dict[int, int] = {}  # order ref -> shares left
     unmatched = dict.fromkeys(("E", "C", "X", "D", "U"), 0)
     by_type = [0] * 256
@@ -384,6 +541,8 @@ def audit(chunks) -> dict:
             if t == 65 or t == 70:  # A, F
                 ref, _, shares = ADD_TAIL.unpack_from(buf, at)
                 live[ref] = shares
+                if len(live) > peak:
+                    peak = len(live)
             elif t == 69 or t == 67 or t == 88:  # E, C, X
                 ref, shares = REF_SHARES.unpack_from(buf, at)
                 left = live.get(ref)
@@ -402,7 +561,6 @@ def audit(chunks) -> dict:
                     unmatched["U"] += 1
                 live[new] = shares
             pos = end
-        peak = max(peak, len(live))
         tail = buf[pos:]
     if tail:
         raise ValueError(f"feed ends inside a message ({len(tail)} bytes left over)")
@@ -439,21 +597,27 @@ def audit_path(day: date | str) -> Path:
     return ITCH_DIR / f"{day}.audit.json"
 
 
-def convert(path: Path, tickers: list[str], levels: int = LEVELS, out_root: Path = ITCH_DIR) -> dict:
+def convert(
+    path: Path, tickers: list[str], levels: int = LEVELS, out_root: Path = ITCH_DIR, engine: str = "auto"
+) -> dict:
     """Convert one day for `tickers` into out_root/<YYYY-MM-DD>/<T>_{messages,book}.parquet plus stats.json."""
     day = file_date(path)
     out = out_root / str(day)
     tmp = out_root / f".{day}.partial"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    books, info = parse(feed(path), tickers, levels, tmp)
+    if _engine(engine) == "cpp":
+        stats, info = _write_cpp(feed(path), tickers, levels, tmp)
+    else:
+        books, info = parse(feed(path), tickers, levels, tmp)
+        stats = {t: b.stats for t, b in books.items()}
     report = {
         "date": str(day),
         "source": Path(path).name,
         "levels": levels,
         **info,
-        "tickers": {t: asdict(b.stats) for t, b in sorted(books.items())},
-        "missing": sorted(set(t.upper() for t in tickers) - set(books)),
+        "tickers": {t: asdict(s) for t, s in sorted(stats.items())},
+        "missing": sorted(set(t.upper() for t in tickers) - set(stats)),
     }
     (tmp / "stats.json").write_text(json.dumps(report, indent=2) + "\n")
     shutil.rmtree(out, ignore_errors=True)
@@ -467,10 +631,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tickers", help="comma-separated symbols, e.g. AAPL,MSFT,INTC")
     ap.add_argument("--levels", type=int, default=LEVELS)
     ap.add_argument("--audit", action="store_true", help="check every order reference of the whole file instead")
+    ap.add_argument("--engine", default="auto", choices=["auto", "python", "cpp"])
     a = ap.parse_args(argv)
     if a.audit:
         for f in a.files:
-            r = {"date": str(file_date(f)), "source": f.name, **audit(feed(f))}
+            r = {"date": str(file_date(f)), "source": f.name, **audit(feed(f), a.engine)}
             ITCH_DIR.mkdir(parents=True, exist_ok=True)
             audit_path(r["date"]).write_text(json.dumps(r, indent=2) + "\n")
             bad = sum(r["unmatched"].values())
@@ -488,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     if not a.tickers:
         ap.error("--tickers is required unless --audit")
     for f in a.files:
-        r = convert(f, [t.strip() for t in a.tickers.split(",") if t.strip()], a.levels)
+        r = convert(f, [t.strip() for t in a.tickers.split(",") if t.strip()], a.levels, engine=a.engine)
         bad = {t: s["unmatched"] for t, s in r["tickers"].items() if any(s["unmatched"].values())}
         print(
             f"{r['date']}: {r['itch_messages']:,} messages in {r['seconds']:.0f} s "

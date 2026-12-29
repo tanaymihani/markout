@@ -20,6 +20,7 @@ invisible, so an order whose price drifts beyond level 10 can no longer be track
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
@@ -93,6 +94,9 @@ class Messages:
     size: np.ndarray  # int64, shares
     price: np.ndarray  # int64, dollars x 10^4
     direction: np.ndarray  # int8, +1 buy limit order, -1 sell limit order
+    # bool, for CANCEL and DELETE rows: these shares were not pulled, they traded at a better price than the order
+    # showed (`markout.lob.itch`). None where the source does not say, as in LOBSTER's own files
+    improved: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.time)
@@ -155,11 +159,19 @@ def messages_from_frame(df: pl.DataFrame) -> Messages:
         size=df["size"].to_numpy().astype(np.int64, copy=False),
         price=df["price"].to_numpy().astype(np.int64, copy=False),
         direction=df["direction"].to_numpy().astype(np.int8, copy=False),
+        improved=df["improved"].to_numpy() if "improved" in df.columns else None,
     )
 
 
 def load_messages(ticker: str, day: str | None = None) -> Messages:
-    return messages_from_frame(pl.read_parquet(message_path(ticker, day)))
+    m = messages_from_frame(pl.read_parquet(message_path(ticker, day)))
+    if m.improved is None and _dir(day) != LOBSTER_DIR:
+        warnings.warn(
+            f"{day} was converted before version 1.2, which records trades at a better price than displayed at the "
+            "displayed price. Convert the day again with `python -m markout.lob.itch`.",
+            stacklevel=3,
+        )
+    return m
 
 
 def load_book(ticker: str, levels: int = LEVELS, day: str | None = None) -> Book:

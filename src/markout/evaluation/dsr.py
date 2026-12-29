@@ -87,6 +87,22 @@ def _skew_kurt(x: np.ndarray) -> tuple[float, float]:
     return (float(stats.skew(x, bias=True)), float(stats.kurtosis(x, fisher=False, bias=True)))
 
 
+def sharpe_se(sr: float, T: int, skew: float, kurt: float) -> float:
+    """Standard error of the sample Sharpe ratio of T independent returns that need not be normal (Mertens 2002).
+
+    sqrt( (1 - g3*SR + (g4 - 1)/4 * SR^2) / (T - 1) ), per period; `psr` explains the inputs and the errors.
+    """
+    if T < 2:
+        raise ValueError(f"PSR needs T >= 2 observations, got T={T}")
+    radicand = 1.0 - skew * sr + (kurt - 1.0) / 4.0 * sr**2
+    if not radicand > 0:
+        raise ValueError(
+            f"non-positive variance term 1 - skew*sr + (kurt-1)/4*sr^2 = {radicand:.3g}; "
+            "check that kurt is NON-excess (normal = 3) and that kurt >= 1 + skew^2"
+        )
+    return math.sqrt(radicand / (T - 1))
+
+
 def psr(sr: float, sr_star: float, T: int, skew: float, kurt: float) -> float:
     """Probabilistic Sharpe Ratio: the probability that the true Sharpe exceeds sr_star.
 
@@ -119,16 +135,7 @@ def psr(sr: float, sr_star: float, T: int, skew: float, kurt: float) -> float:
     sr, sr_star, skew, kurt = (float(v) for v in (sr, sr_star, skew, kurt))
     if any(math.isnan(v) for v in (sr, sr_star, skew, kurt)):
         return float("nan")
-    if T < 2:
-        raise ValueError(f"PSR needs T >= 2 observations, got T={T}")
-    radicand = 1.0 - skew * sr + (kurt - 1.0) / 4.0 * sr**2
-    if not radicand > 0:
-        raise ValueError(
-            f"non-positive variance term 1 - skew*sr + (kurt-1)/4*sr^2 = {radicand:.3g}; "
-            "check that kurt is NON-excess (normal = 3) and that kurt >= 1 + skew^2"
-        )
-    z = (sr - sr_star) * math.sqrt(T - 1) / math.sqrt(radicand)
-    return float(stats.norm.cdf(z))
+    return float(stats.norm.cdf((sr - sr_star) / sharpe_se(sr, T, skew, kurt)))
 
 
 def expected_max_sr(var_sr: float, n_trials: float) -> float:

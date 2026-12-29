@@ -68,6 +68,8 @@ struct Orders {
     const std::int64_t* price;
     const std::int64_t* size;
     const double* max_wait;        // seconds after time[place_idx]
+    const std::int64_t* own;       // the message that submitted it, for an order that is in the data;
+                                   // negative for a hypothetical one (only the L2 model looks)
     std::size_t k;
 };
 
@@ -80,9 +82,26 @@ struct Fills {
     std::vector<double> end_time;
     std::vector<std::int8_t> end_reason;
     std::vector<std::int64_t> queue_ahead;  // displayed depth ahead of us at placement
+    // one entry per piece of a fill, in the order of the messages
+    std::vector<std::int64_t> part_order;
+    std::vector<std::int64_t> part_qty;
+    std::vector<std::int64_t> part_idx;
 };
 
+// l2_power: how the L2 model splits a cancel (1 = pro-rata, larger = more of it behind us).
+// cancels: if given, two entries per message from match_cancels; the L2 model then takes a cancel
+// out of the queue ahead or behind according to when the matched order joined, and ignores l2_power.
+// if_behind, if_ahead: the share of such a cancel that leaves the queue ahead when the matched order
+// joined after us, and when it joined before (0 and 1: take the match at its word).
 // Throws std::invalid_argument on inconsistent inputs.
-Fills simulate(const Messages& msg, const Book& book, const Orders& orders, Model model);
+Fills simulate(const Messages& msg, const Book& book, const Orders& orders, Model model,
+               double l2_power = 1.0, const std::int64_t* cancels = nullptr, double if_behind = 0.0,
+               double if_ahead = 1.0);
+
+// Two entries per message: the message whose addition this cancel undoes, judged from sizes and
+// ages (msg.order_id is never read), and the one it is if the first is ruled out. -1: shares that
+// joined unseen; -2: not a cancel. See markout/lob/l2.py for the rules.
+std::vector<std::int64_t> match_cancels(const Messages& msg, const Book& book, double tau,
+                                        std::uint64_t seed);
 
 }  // namespace markout

@@ -36,6 +36,7 @@ class Facts:
     n_by_type: dict[int, int]
     n_visible_exec: int  # type-4 messages
     n_hidden_exec: int  # type-5 messages
+    hidden_inside: float  # share of them strictly inside the spread that stood before the trade
     n_trades: int  # visible executions grouped by (timestamp, side)
     volume_visible: int  # shares executed against displayed orders
     sign_acf: list[float]  # trade-sign autocorrelation, lags 1..ACF_LAGS
@@ -95,6 +96,21 @@ def autocorrelation(x: np.ndarray, lags: int = ACF_LAGS) -> list[float]:
     return [float(np.dot(x[:-k], x[k:]) / denom) for k in range(1, lags + 1)]
 
 
+def hidden_inside(day: Day, session: tuple[float, float] = SESSION) -> float:
+    """Share of hidden executions strictly inside the spread that stood before their timestamp began.
+
+    One order often takes the displayed shares first and hidden ones at the same price right after. By then the
+    displayed ones have left the book, so against the row just before it such a trade looks as if it were inside."""
+    m, b = day.messages, day.book
+    hidden = np.flatnonzero((m.type == MsgType.HIDDEN) & session_mask(m.time, session))
+    before = np.searchsorted(m.time, m.time[hidden]) - 1  # the last message of an earlier timestamp
+    hidden, before = hidden[before >= 0], before[before >= 0]
+    if not len(hidden):
+        return float("nan")
+    p = m.price[hidden]
+    return float(np.mean((p > b.bid_price[before, 0]) & (p < b.ask_price[before, 0])))
+
+
 def compute_facts(day: Day, session: tuple[float, float] = SESSION) -> Facts:
     m, b = day.messages, day.book
     w = state_durations(m.time, *session)
@@ -117,6 +133,7 @@ def compute_facts(day: Day, session: tuple[float, float] = SESSION) -> Facts:
         n_by_type={int(k): int(v) for k, v in zip(types, counts)},
         n_visible_exec=int(np.sum(in_s & (m.type == MsgType.EXECUTE))),
         n_hidden_exec=int(np.sum(in_s & (m.type == MsgType.HIDDEN))),
+        hidden_inside=hidden_inside(day, session),
         n_trades=len(tr["sign"]),
         volume_visible=int(tr["size"].sum()),
         sign_acf=autocorrelation(tr["sign"]) if len(tr["sign"]) > ACF_LAGS else [],

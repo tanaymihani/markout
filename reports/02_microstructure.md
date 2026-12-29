@@ -2,7 +2,7 @@
 
 **Question.** Queue imbalance at the best quotes predicts the next mid-price move, most strongly in large-tick stocks. Can a trader monetise that prediction once fills are simulated from order-level queue positions, instead of assuming a fill whenever the price touches the order?
 
-**Answer.** **No.** Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.192, AMZN -0.051, GOOG -0.158, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero.
+**Answer.** **No.** Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.229, AMZN -0.056, GOOG -0.154, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero.
 
 ## Data and method
 
@@ -11,7 +11,7 @@
 - **Train/test split.** Anything fitted or chosen uses data before 12:45 and is scored on data after it; labels that straddle 12:45 are dropped.
 - **Contemporaneous is not predictive.** The Cont–Kukanov–Stoikov (CKS, 2014) regression explains the mid change over a 10 s bucket with the order-flow imbalance (OFI) of the *same* bucket; you only know that OFI once the move has happened, so its R² says nothing about forecasting. The predictive tests are separate: lagged OFI → next bucket's mid change, and queue imbalance → direction of the next mid move (Gould & Bonart 2016), both scored out of sample.
 - **Hypothetical orders.** 100 shares at the best bid and at the best ask every 5 s, each cancelled after 60 s or when its price leaves the 10 visible levels (LOBSTER records nothing deeper). Each order is replayed alone against the real messages, so it has no market impact.
-- **Fill models.** *Touch* (optimistic): filled by any print at our price. *FIFO queue* (realistic): we join behind the displayed depth; later arrivals (tracked by order id) queue behind us; cancels of anyone else shrink the queue ahead; visible executions consume the queue ahead first and the rest fills us; hidden executions are ignored because displayed orders have priority at the same price. *Trade-through* (pessimistic): we are last in line behind everyone, so only a print strictly beyond our price reaches us. In all three a print through our price or the opposite quote reaching it fills the order. An earlier version also counted "the whole level is executed away" as a trade-through fill. That was dropped: when an aggressor exactly clears the level, FIFO leaves us first in line but unfilled, so the rule made the pessimistic model fill *more* often than FIFO for the small-tick stocks. Without it, trade-through ⊆ FIFO ⊆ touch holds order by order, and a test checks it.
+- **Fill models.** *Touch* (optimistic): filled by any print at our price. *FIFO queue* (realistic): we join behind the displayed depth; later arrivals (tracked by order id) queue behind us; cancels of anyone else shrink the queue ahead; visible executions consume the queue ahead first and the rest fills us. Displayed orders trade before hidden ones at the same price, so a hidden execution at our price fills us once no displayed order is left there, and means nothing before that. *Trade-through* (pessimistic): we are last in line behind everyone, so only a print strictly beyond our price reaches us. Shares that trade through our price, or arrive on the other side at it, would have had to trade with us first, so they fill us in all three: *touch* fills the whole order at once, the other two only as many shares as came. (Up to version 1.1 all three filled it whole.) Every piece of a fill is marked at its own time. An earlier version also counted "the whole level is executed away" as a trade-through fill. That was dropped: when an aggressor exactly clears the level, FIFO leaves us first in line but unfilled, so the rule made the pessimistic model fill *more* often than FIFO for the small-tick stocks. Without it, trade-through ⊆ FIFO ⊆ touch holds order by order, and a test checks it.
 - **Decision rule.** Every 5 s, follow the sign of the queue imbalance I: either cross (take the opposite quote) or post at our best quote, marked to the mid 30 s after the decision. Fees and rebates are excluded.
 
 ## Results
@@ -199,9 +199,9 @@ Queue imbalance does carry information about the next mid move. Out-of-sample AU
 
 ### 5. Fill probability and markouts by fill model
 
-Across 9,074 hypothetical orders per stock, FIFO fills 66% (AAPL), 51% (AMZN), 49% (GOOG), 48% (INTC) and 54% (MSFT) of them within 60 s, against 69%, 56%, 54%, 68% and 71% under touch and 64%, 49%, 47%, 45% and 52% under trade-through. The gap is largest for the large-tick stocks, where queues are long: INTC 20% and MSFT 17% of orders are 'filled' by touch but not by the queue.
+Across 9,074 hypothetical orders per stock, FIFO fills 66% (AAPL), 51% (AMZN), 50% (GOOG), 48% (INTC) and 54% (MSFT) of them within 60 s, against 69%, 56%, 54%, 68% and 71% under touch and 64%, 49%, 47%, 45% and 52% under trade-through. The gap is largest for the large-tick stocks, where queues are long: INTC 20% and MSFT 17% of orders are 'filled' by touch but not by the queue.
 
-A random fill would earn the half-spread, and the *unconditional* markout (7.59, 6.37, 13.39, 0.50 and 0.50 ticks) is exactly that, because both sides are quoted at every decision time and the mid move cancels. Filled orders earn less under every model. At 10 s the FIFO markout is -2.53, -2.53, -3.37, -0.44 and -0.52 ticks, touch -1.20, -1.24, -1.06, +0.09 and -0.02, trade-through -3.14, -3.03, -4.06, -0.56 and -0.60. Touch fills keep a positive 10 s markout in INTC, where FIFO fills lose money. The passive edge that touch fills show does not survive a realistic queue. This is adverse selection, the passive trader's winner's curse. The fills a queue actually gives you are the ones where the price is about to move through your level.
+A random fill would earn the half-spread, and the *unconditional* markout (7.59, 6.37, 13.39, 0.50 and 0.50 ticks) is exactly that, because both sides are quoted at every decision time and the mid move cancels. Filled orders earn less under every model. At 10 s the FIFO markout is -2.73, -2.88, -3.90, -0.45 and -0.53 ticks, touch -1.20, -1.24, -1.06, +0.09 and -0.02, trade-through -3.69, -3.68, -5.17, -0.56 and -0.60. Touch fills keep a positive 10 s markout in INTC, where FIFO fills lose money. The passive edge that touch fills show does not survive a realistic queue. This is adverse selection, the passive trader's winner's curse. The fills a queue actually gives you are the ones where the price is about to move through your level.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/d_fill_prob_dark.png">
@@ -218,32 +218,32 @@ Markouts in ticks per share (quantity-weighted over filled orders), side × (mid
 | ticker | model | P(fill) | 0.1 s | 1 s | 10 s | 60 s | 10 s (bps) | uncond. (ticks) | partial fills |
 |---|---|---|---|---|---|---|---|---|---|
 | AAPL | touch | 0.688 | +1.257 | +0.403 | -1.199 | -0.634 | -0.205 | 7.589 | 0 |
-| AAPL | fifo | 0.659 | -0.068 | -0.932 | -2.533 | -1.801 | -0.434 | 7.589 | 75 |
-| AAPL | through | 0.636 | -0.545 | -1.484 | -3.144 | -2.402 | -0.539 | 7.589 | 0 |
+| AAPL | fifo | 0.665 | -0.186 | -1.021 | -2.733 | -1.855 | -0.468 | 7.589 | 242 |
+| AAPL | through | 0.636 | -1.071 | -1.999 | -3.689 | -2.858 | -0.632 | 7.589 | 207 |
 | AMZN | touch | 0.557 | +1.213 | +0.188 | -1.237 | -1.713 | -0.555 | 6.366 | 0 |
-| AMZN | fifo | 0.510 | -0.245 | -1.226 | -2.534 | -2.905 | -1.137 | 6.366 | 64 |
-| AMZN | through | 0.485 | -0.726 | -1.701 | -3.032 | -3.250 | -1.361 | 6.366 | 0 |
+| AMZN | fifo | 0.513 | -0.568 | -1.559 | -2.878 | -3.318 | -1.291 | 6.366 | 372 |
+| AMZN | through | 0.485 | -1.350 | -2.339 | -3.684 | -3.842 | -1.653 | 6.366 | 359 |
 | GOOG | touch | 0.537 | +2.371 | +1.162 | -1.061 | -1.663 | -0.187 | 13.385 | 0 |
-| GOOG | fifo | 0.491 | -0.006 | -1.103 | -3.372 | -3.581 | -0.591 | 13.385 | 44 |
-| GOOG | through | 0.472 | -0.861 | -1.928 | -4.055 | -4.087 | -0.711 | 13.385 | 0 |
+| GOOG | fifo | 0.500 | -0.521 | -1.764 | -3.904 | -3.967 | -0.684 | 13.385 | 397 |
+| GOOG | through | 0.472 | -2.140 | -3.272 | -5.167 | -4.690 | -0.906 | 13.385 | 368 |
 | INTC | touch | 0.677 | +0.235 | +0.191 | +0.089 | -0.055 | +0.330 | 0.504 | 0 |
-| INTC | fifo | 0.478 | -0.325 | -0.351 | -0.443 | -0.669 | -1.637 | 0.504 | 10 |
-| INTC | through | 0.446 | -0.491 | -0.490 | -0.559 | -0.796 | -2.068 | 0.504 | 0 |
+| INTC | fifo | 0.477 | -0.326 | -0.353 | -0.445 | -0.675 | -1.647 | 0.504 | 8 |
+| INTC | through | 0.446 | -0.492 | -0.490 | -0.559 | -0.796 | -2.068 | 0.504 | 2 |
 | MSFT | touch | 0.713 | +0.176 | +0.124 | -0.020 | -0.131 | -0.064 | 0.504 | 0 |
-| MSFT | fifo | 0.539 | -0.394 | -0.424 | -0.521 | -0.605 | -1.705 | 0.504 | 9 |
-| MSFT | through | 0.518 | -0.515 | -0.525 | -0.605 | -0.663 | -1.980 | 0.504 | 0 |
+| MSFT | fifo | 0.538 | -0.395 | -0.426 | -0.529 | -0.613 | -1.732 | 0.504 | 10 |
+| MSFT | through | 0.518 | -0.515 | -0.525 | -0.605 | -0.664 | -1.979 | 0.504 | 0 |
 
 How orders ended (touch / FIFO / trade-through):
 
 | ticker | filled | level_exit | timeout |
 |---|---|---|---|
-| AAPL | 6,246 / 5,902 / 5,773 | 2,140 / 2,337 / 2,403 | 688 / 835 / 898 |
-| AMZN | 5,050 / 4,563 / 4,401 | 1,857 / 1,952 / 1,965 | 2,167 / 2,559 / 2,708 |
-| GOOG | 4,874 / 4,415 / 4,286 | 1,457 / 1,523 / 1,537 | 2,743 / 3,136 / 3,251 |
-| INTC | 6,145 / 4,327 / 4,043 | 8 / 11 / 11 | 2,921 / 4,736 / 5,020 |
-| MSFT | 6,468 / 4,881 / 4,700 | 6 / 7 / 7 | 2,600 / 4,186 / 4,367 |
+| AAPL | 6,246 / 5,792 / 5,566 | 2,140 / 2,380 / 2,485 | 688 / 902 / 1,023 |
+| AMZN | 5,050 / 4,285 / 4,042 | 1,857 / 1,998 / 2,018 | 2,167 / 2,791 / 3,014 |
+| GOOG | 4,874 / 4,144 / 3,918 | 1,457 / 1,535 / 1,550 | 2,743 / 3,395 / 3,606 |
+| INTC | 6,145 / 4,322 / 4,041 | 8 / 11 / 11 | 2,921 / 4,741 / 5,022 |
+| MSFT | 6,468 / 4,873 / 4,700 | 6 / 7 / 7 | 2,600 / 4,194 / 4,367 |
 
-From the shortest to the longest queue bucket, P(fill) falls in INTC and MSFT (INTC 74% → 30% and MSFT 72% → 46%) but not in AAPL, AMZN and GOOG, whose queues at the best are a few round lots. The 10 s markout of filled orders is worse at the back of a long queue in AAPL, AMZN, GOOG, INTC and MSFT (AAPL -2.27 → -2.88, AMZN -1.30 → -3.15, GOOG -2.02 → -4.10, INTC -0.42 → -0.77 and MSFT -0.47 → -0.73): waiting longer in line does not buy a better fill, because the fills that do arrive are the ones where the price moves through the level.
+From the shortest to the longest queue bucket, P(fill) falls in INTC and MSFT (INTC 74% → 30% and MSFT 72% → 46%) but not in AAPL, AMZN and GOOG, whose queues at the best are a few round lots. The 10 s markout of filled orders is worse at the back of a long queue in AAPL, AMZN, GOOG, INTC and MSFT (AAPL -2.63 → -2.96, AMZN -1.77 → -3.36, GOOG -3.32 → -4.28, INTC -0.42 → -0.77 and MSFT -0.48 → -0.73): waiting longer in line does not buy a better fill, because the fills that do arrive are the ones where the price moves through the level.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/d_queue_buckets_dark.png">
@@ -252,25 +252,25 @@ From the shortest to the longest queue bucket, P(fill) falls in INTC and MSFT (I
 
 | ticker | queue ahead | median queue (sh) | orders | P(fill) | 10 s markout (ticks) |
 |---|---|---|---|---|---|
-| AAPL | <0.5x | 12.0 | 2,101 | 0.638 | -2.273 |
-| AAPL | 0.5-1x | 59.0 | 564 | 0.713 | -1.686 |
-| AAPL | 1-2x | 100 | 4,226 | 0.656 | -2.601 |
-| AAPL | >=2x | 230 | 2,183 | 0.669 | -2.877 |
-| AMZN | <0.5x | 16.0 | 2,118 | 0.494 | -1.298 |
-| AMZN | 0.5-1x | 75.0 | 285 | 0.632 | -2.722 |
-| AMZN | 1-2x | 100 | 3,975 | 0.509 | -2.734 |
-| AMZN | >=2x | 270 | 2,696 | 0.511 | -3.149 |
-| GOOG | <0.5x | 10.0 | 1,754 | 0.460 | -2.024 |
-| GOOG | 0.5-1x | 68.0 | 242 | 0.595 | -0.923 |
-| GOOG | 1-2x | 100 | 4,257 | 0.499 | -3.574 |
-| GOOG | >=2x | 217 | 2,821 | 0.491 | -4.104 |
-| INTC | <0.5x | 4,100 | 1,264 | 0.740 | -0.421 |
-| INTC | 0.5-1x | 9,207 | 3,271 | 0.512 | -0.384 |
-| INTC | 1-2x | 16,072 | 3,674 | 0.399 | -0.464 |
+| AAPL | <0.5x | 12.0 | 2,101 | 0.643 | -2.633 |
+| AAPL | 0.5-1x | 59.0 | 564 | 0.715 | -1.971 |
+| AAPL | 1-2x | 100 | 4,226 | 0.663 | -2.774 |
+| AAPL | >=2x | 230 | 2,183 | 0.678 | -2.957 |
+| AMZN | <0.5x | 16.0 | 2,118 | 0.497 | -1.770 |
+| AMZN | 0.5-1x | 75.0 | 285 | 0.635 | -3.373 |
+| AMZN | 1-2x | 100 | 3,975 | 0.511 | -3.065 |
+| AMZN | >=2x | 270 | 2,696 | 0.516 | -3.357 |
+| GOOG | <0.5x | 10.0 | 1,754 | 0.469 | -3.319 |
+| GOOG | 0.5-1x | 68.0 | 242 | 0.616 | -1.395 |
+| GOOG | 1-2x | 100 | 4,257 | 0.507 | -4.049 |
+| GOOG | >=2x | 217 | 2,821 | 0.500 | -4.281 |
+| INTC | <0.5x | 4,100 | 1,264 | 0.737 | -0.423 |
+| INTC | 0.5-1x | 9,207 | 3,271 | 0.511 | -0.389 |
+| INTC | 1-2x | 16,072 | 3,674 | 0.398 | -0.466 |
 | INTC | >=2x | 28,856 | 865 | 0.304 | -0.772 |
-| MSFT | <0.5x | 3,200 | 1,223 | 0.716 | -0.475 |
-| MSFT | 0.5-1x | 8,276 | 3,314 | 0.564 | -0.460 |
-| MSFT | 1-2x | 13,800 | 4,054 | 0.474 | -0.576 |
+| MSFT | <0.5x | 3,200 | 1,223 | 0.716 | -0.484 |
+| MSFT | 0.5-1x | 8,276 | 3,314 | 0.564 | -0.466 |
+| MSFT | 1-2x | 13,800 | 4,054 | 0.472 | -0.587 |
 | MSFT | >=2x | 24,591 | 483 | 0.464 | -0.730 |
 
 ### 6. Effective spread = realized spread + price impact
@@ -306,7 +306,7 @@ At each decision the trader follows sign(I). EV(cross) = s·(mid(t+30 s) − opp
   <img alt="Heatmaps of EV(post) minus EV(cross) for large-tick stocks under three fill models" src="figures/d_post_vs_cross.png" width="720">
 </picture>
 
-**Small-tick (AAPL, AMZN and GOOG).** Crossing a 15.2, 12.9 and 27.1-tick spread costs far more than the signal moves (+0.45, +0.16 and +0.69 ticks), so EV(cross) is -7.2, -6.3 and -12.8 ticks. Posting beats crossing in every cell under every fill model (smallest FIFO advantage +4.6, +2.9 and +6.6 ticks), so there is no boundary to draw. Posting still loses on average: -0.98, -1.07 and -1.23 ticks under FIFO.
+**Small-tick (AAPL, AMZN and GOOG).** Crossing a 15.2, 12.9 and 27.1-tick spread costs far more than the signal moves (+0.45, +0.16 and +0.69 ticks), so EV(cross) is -7.2, -6.3 and -12.8 ticks. Posting beats crossing in every cell under every fill model (smallest FIFO advantage +4.4, +2.9 and +6.6 ticks), so there is no boundary to draw. Posting still loses on average: -1.03, -1.11 and -1.27 ticks under FIFO.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/d_post_vs_cross_small_dark.png">
@@ -318,19 +318,19 @@ Mean EV per decision (all cells):
 | ticker | model | P(fill) | EV(post) ticks | EV(cross) ticks | EV(post) bps | EV(cross) bps | decisions |
 |---|---|---|---|---|---|---|---|
 | AAPL | touch | 0.605 | -0.213 | -7.165 | -0.036 | -1.227 | 4,082 |
-| AAPL | fifo | 0.558 | -0.985 | -7.165 | -0.169 | -1.227 | 4,082 |
-| AAPL | through | 0.528 | -1.342 | -7.165 | -0.230 | -1.227 | 4,082 |
+| AAPL | fifo | 0.566 | -1.026 | -7.165 | -0.176 | -1.227 | 4,082 |
+| AAPL | through | 0.528 | -1.519 | -7.165 | -0.260 | -1.227 | 4,082 |
 | AMZN | touch | 0.410 | -0.704 | -6.289 | -0.316 | -2.822 | 4,059 |
-| AMZN | fifo | 0.350 | -1.065 | -6.289 | -0.478 | -2.822 | 4,059 |
-| AMZN | through | 0.325 | -1.163 | -6.289 | -0.522 | -2.822 | 4,059 |
+| AMZN | fifo | 0.356 | -1.105 | -6.289 | -0.496 | -2.822 | 4,059 |
+| AMZN | through | 0.325 | -1.237 | -6.289 | -0.555 | -2.822 | 4,059 |
 | GOOG | touch | 0.389 | -0.534 | -12.832 | -0.094 | -2.246 | 3,956 |
-| GOOG | fifo | 0.329 | -1.234 | -12.832 | -0.216 | -2.246 | 3,956 |
-| GOOG | through | 0.304 | -1.402 | -12.832 | -0.246 | -2.246 | 3,956 |
+| GOOG | fifo | 0.344 | -1.266 | -12.832 | -0.222 | -2.246 | 3,956 |
+| GOOG | through | 0.304 | -1.491 | -12.832 | -0.261 | -2.246 | 3,956 |
 | INTC | touch | 0.442 | +0.063 | -0.320 | +0.236 | -1.186 | 4,554 |
 | INTC | fifo | 0.242 | -0.132 | -0.320 | -0.489 | -1.186 | 4,554 |
 | INTC | through | 0.229 | -0.142 | -0.320 | -0.526 | -1.186 | 4,554 |
 | MSFT | touch | 0.505 | +0.025 | -0.332 | +0.082 | -1.088 | 4,555 |
-| MSFT | fifo | 0.322 | -0.181 | -0.332 | -0.594 | -1.088 | 4,555 |
+| MSFT | fifo | 0.322 | -0.183 | -0.332 | -0.600 | -1.088 | 4,555 |
 | MSFT | through | 0.309 | -0.192 | -0.332 | -0.630 | -1.088 | 4,555 |
 
 <details><summary>Every heatmap cell (the numbers in the figures)</summary>
@@ -359,44 +359,44 @@ Mean EV per decision (all cells):
 | AAPL | touch | >=2x | 0.8-1 | 251 | 0.69 | -0.247 | -7.755 | +7.508 |
 | AAPL | fifo | <0.5x | 0-0.2 | 42 | 0.64 | +1.477 | -5.726 | +7.203 |
 | AAPL | fifo | <0.5x | 0.2-0.4 | 48 | 0.50 | -1.110 | -6.698 | +5.588 |
-| AAPL | fifo | <0.5x | 0.4-0.6 | 70 | 0.57 | -0.029 | -5.414 | +5.386 |
-| AAPL | fifo | <0.5x | 0.6-0.8 | 45 | 0.60 | -2.556 | -10.922 | +8.367 |
-| AAPL | fifo | <0.5x | 0.8-1 | 79 | 0.51 | -3.127 | -10.228 | +7.101 |
-| AAPL | fifo | 0.5-1x | 0-0.2 | 538 | 0.53 | -0.182 | -5.238 | +5.056 |
-| AAPL | fifo | 0.5-1x | 0.2-0.4 | 187 | 0.53 | -1.704 | -6.465 | +4.761 |
-| AAPL | fifo | 0.5-1x | 0.4-0.6 | 186 | 0.49 | -0.254 | -4.833 | +4.579 |
-| AAPL | fifo | 0.5-1x | 0.6-0.8 | 348 | 0.59 | -1.602 | -9.780 | +8.178 |
-| AAPL | fifo | 0.5-1x | 0.8-1 | 498 | 0.53 | -0.967 | -7.236 | +6.269 |
-| AAPL | fifo | 1-2x | 0-0.2 | 178 | 0.56 | -0.228 | -6.236 | +6.008 |
-| AAPL | fifo | 1-2x | 0.2-0.4 | 570 | 0.56 | -0.484 | -5.847 | +5.363 |
-| AAPL | fifo | 1-2x | 0.4-0.6 | 215 | 0.60 | -2.312 | -8.721 | +6.409 |
-| AAPL | fifo | 1-2x | 0.6-0.8 | 109 | 0.61 | +2.523 | -5.683 | +8.206 |
-| AAPL | fifo | 1-2x | 0.8-1 | 326 | 0.56 | -0.773 | -8.298 | +7.524 |
-| AAPL | fifo | >=2x | 0-0.2 | 23 | 0.52 | -2.000 | -7.391 | +5.391 |
-| AAPL | fifo | >=2x | 0.2-0.4 | 59 | 0.66 | -3.224 | -10.119 | +6.894 |
+| AAPL | fifo | <0.5x | 0.4-0.6 | 70 | 0.57 | -0.075 | -5.414 | +5.340 |
+| AAPL | fifo | <0.5x | 0.6-0.8 | 45 | 0.60 | -2.573 | -10.922 | +8.349 |
+| AAPL | fifo | <0.5x | 0.8-1 | 79 | 0.51 | -3.161 | -10.228 | +7.067 |
+| AAPL | fifo | 0.5-1x | 0-0.2 | 538 | 0.54 | -0.326 | -5.238 | +4.912 |
+| AAPL | fifo | 0.5-1x | 0.2-0.4 | 187 | 0.53 | -1.441 | -6.465 | +5.024 |
+| AAPL | fifo | 0.5-1x | 0.4-0.6 | 186 | 0.49 | -0.394 | -4.833 | +4.439 |
+| AAPL | fifo | 0.5-1x | 0.6-0.8 | 348 | 0.59 | -1.823 | -9.780 | +7.957 |
+| AAPL | fifo | 0.5-1x | 0.8-1 | 498 | 0.54 | -1.090 | -7.236 | +6.146 |
+| AAPL | fifo | 1-2x | 0-0.2 | 178 | 0.56 | -0.280 | -6.236 | +5.956 |
+| AAPL | fifo | 1-2x | 0.2-0.4 | 570 | 0.58 | -0.606 | -5.847 | +5.242 |
+| AAPL | fifo | 1-2x | 0.4-0.6 | 215 | 0.62 | -2.137 | -8.721 | +6.584 |
+| AAPL | fifo | 1-2x | 0.6-0.8 | 109 | 0.61 | +2.398 | -5.683 | +8.081 |
+| AAPL | fifo | 1-2x | 0.8-1 | 326 | 0.57 | -0.576 | -8.298 | +7.722 |
+| AAPL | fifo | >=2x | 0-0.2 | 23 | 0.61 | -1.435 | -7.391 | +5.957 |
+| AAPL | fifo | >=2x | 0.2-0.4 | 59 | 0.66 | -3.206 | -10.119 | +6.913 |
 | AAPL | fifo | >=2x | 0.4-0.6 | 138 | 0.54 | -4.290 | -9.438 | +5.149 |
-| AAPL | fifo | >=2x | 0.6-0.8 | 172 | 0.58 | -1.389 | -8.221 | +6.832 |
-| AAPL | fifo | >=2x | 0.8-1 | 251 | 0.60 | -1.209 | -7.755 | +6.546 |
-| AAPL | through | <0.5x | 0-0.2 | 42 | 0.57 | +1.060 | -5.726 | +6.786 |
-| AAPL | through | <0.5x | 0.2-0.4 | 48 | 0.46 | -1.271 | -6.698 | +5.427 |
-| AAPL | through | <0.5x | 0.4-0.6 | 70 | 0.54 | -0.186 | -5.414 | +5.229 |
-| AAPL | through | <0.5x | 0.6-0.8 | 45 | 0.56 | -2.778 | -10.922 | +8.144 |
-| AAPL | through | <0.5x | 0.8-1 | 79 | 0.49 | -3.076 | -10.228 | +7.152 |
-| AAPL | through | 0.5-1x | 0-0.2 | 538 | 0.51 | -0.501 | -5.238 | +4.737 |
-| AAPL | through | 0.5-1x | 0.2-0.4 | 187 | 0.50 | -1.829 | -6.465 | +4.636 |
-| AAPL | through | 0.5-1x | 0.4-0.6 | 186 | 0.46 | -0.801 | -4.833 | +4.032 |
-| AAPL | through | 0.5-1x | 0.6-0.8 | 348 | 0.56 | -1.917 | -9.780 | +7.864 |
-| AAPL | through | 0.5-1x | 0.8-1 | 498 | 0.50 | -1.343 | -7.236 | +5.893 |
-| AAPL | through | 1-2x | 0-0.2 | 178 | 0.52 | -0.716 | -6.236 | +5.520 |
-| AAPL | through | 1-2x | 0.2-0.4 | 570 | 0.54 | -0.761 | -5.847 | +5.086 |
-| AAPL | through | 1-2x | 0.4-0.6 | 215 | 0.58 | -2.947 | -8.721 | +5.774 |
-| AAPL | through | 1-2x | 0.6-0.8 | 109 | 0.56 | +1.986 | -5.683 | +7.670 |
-| AAPL | through | 1-2x | 0.8-1 | 326 | 0.55 | -0.887 | -8.298 | +7.411 |
+| AAPL | fifo | >=2x | 0.6-0.8 | 172 | 0.59 | -1.426 | -8.221 | +6.795 |
+| AAPL | fifo | >=2x | 0.8-1 | 251 | 0.61 | -1.151 | -7.755 | +6.603 |
+| AAPL | through | <0.5x | 0-0.2 | 42 | 0.57 | +0.670 | -5.726 | +6.396 |
+| AAPL | through | <0.5x | 0.2-0.4 | 48 | 0.46 | -1.298 | -6.698 | +5.400 |
+| AAPL | through | <0.5x | 0.4-0.6 | 70 | 0.54 | -0.191 | -5.414 | +5.224 |
+| AAPL | through | <0.5x | 0.6-0.8 | 45 | 0.56 | -2.791 | -10.922 | +8.131 |
+| AAPL | through | <0.5x | 0.8-1 | 79 | 0.49 | -3.111 | -10.228 | +7.117 |
+| AAPL | through | 0.5-1x | 0-0.2 | 538 | 0.51 | -0.794 | -5.238 | +4.443 |
+| AAPL | through | 0.5-1x | 0.2-0.4 | 187 | 0.50 | -1.938 | -6.465 | +4.527 |
+| AAPL | through | 0.5-1x | 0.4-0.6 | 186 | 0.46 | -0.925 | -4.833 | +3.909 |
+| AAPL | through | 0.5-1x | 0.6-0.8 | 348 | 0.56 | -2.245 | -9.780 | +7.535 |
+| AAPL | through | 0.5-1x | 0.8-1 | 498 | 0.50 | -1.524 | -7.236 | +5.712 |
+| AAPL | through | 1-2x | 0-0.2 | 178 | 0.52 | -0.918 | -6.236 | +5.318 |
+| AAPL | through | 1-2x | 0.2-0.4 | 570 | 0.54 | -1.080 | -5.847 | +4.768 |
+| AAPL | through | 1-2x | 0.4-0.6 | 215 | 0.58 | -2.954 | -8.721 | +5.766 |
+| AAPL | through | 1-2x | 0.6-0.8 | 109 | 0.56 | +1.769 | -5.683 | +7.452 |
+| AAPL | through | 1-2x | 0.8-1 | 326 | 0.55 | -0.929 | -8.298 | +7.368 |
 | AAPL | through | >=2x | 0-0.2 | 23 | 0.43 | -2.478 | -7.391 | +4.913 |
-| AAPL | through | >=2x | 0.2-0.4 | 59 | 0.63 | -3.178 | -10.119 | +6.941 |
+| AAPL | through | >=2x | 0.2-0.4 | 59 | 0.63 | -3.160 | -10.119 | +6.959 |
 | AAPL | through | >=2x | 0.4-0.6 | 138 | 0.49 | -5.080 | -9.438 | +4.359 |
-| AAPL | through | >=2x | 0.6-0.8 | 172 | 0.51 | -1.709 | -8.221 | +6.512 |
-| AAPL | through | >=2x | 0.8-1 | 251 | 0.56 | -1.908 | -7.755 | +5.847 |
+| AAPL | through | >=2x | 0.6-0.8 | 172 | 0.51 | -1.766 | -8.221 | +6.455 |
+| AAPL | through | >=2x | 0.8-1 | 251 | 0.56 | -2.019 | -7.755 | +5.736 |
 | AMZN | touch | <0.5x | 0-0.2 | 76 | 0.42 | +0.224 | -8.276 | +8.500 |
 | AMZN | touch | <0.5x | 0.2-0.4 | 59 | 0.37 | -0.475 | -8.517 | +8.042 |
 | AMZN | touch | <0.5x | 0.4-0.6 | 58 | 0.52 | +0.457 | -8.543 | +9.000 |
@@ -417,46 +417,46 @@ Mean EV per decision (all cells):
 | AMZN | touch | >=2x | 0.4-0.6 | 137 | 0.49 | -0.336 | -6.193 | +5.858 |
 | AMZN | touch | >=2x | 0.6-0.8 | 215 | 0.44 | -1.616 | -7.193 | +5.577 |
 | AMZN | touch | >=2x | 0.8-1 | 321 | 0.43 | -1.193 | -7.193 | +6.000 |
-| AMZN | fifo | <0.5x | 0-0.2 | 76 | 0.38 | -0.138 | -8.276 | +8.138 |
-| AMZN | fifo | <0.5x | 0.2-0.4 | 59 | 0.36 | -0.483 | -8.517 | +8.034 |
-| AMZN | fifo | <0.5x | 0.4-0.6 | 58 | 0.45 | +0.009 | -8.543 | +8.552 |
-| AMZN | fifo | <0.5x | 0.6-0.8 | 61 | 0.25 | -0.426 | -6.377 | +5.951 |
-| AMZN | fifo | <0.5x | 0.8-1 | 50 | 0.42 | -0.384 | -7.650 | +7.266 |
-| AMZN | fifo | 0.5-1x | 0-0.2 | 496 | 0.34 | -0.808 | -5.276 | +4.468 |
-| AMZN | fifo | 0.5-1x | 0.2-0.4 | 137 | 0.26 | -1.544 | -4.409 | +2.865 |
-| AMZN | fifo | 0.5-1x | 0.4-0.6 | 118 | 0.28 | -0.682 | -8.174 | +7.491 |
-| AMZN | fifo | 0.5-1x | 0.6-0.8 | 332 | 0.35 | -1.514 | -7.878 | +6.364 |
-| AMZN | fifo | 0.5-1x | 0.8-1 | 439 | 0.35 | -1.056 | -6.530 | +5.474 |
-| AMZN | fifo | 1-2x | 0-0.2 | 176 | 0.36 | -1.619 | -5.784 | +4.165 |
-| AMZN | fifo | 1-2x | 0.2-0.4 | 566 | 0.39 | -1.101 | -5.531 | +4.430 |
-| AMZN | fifo | 1-2x | 0.4-0.6 | 267 | 0.34 | -0.097 | -4.084 | +3.987 |
-| AMZN | fifo | 1-2x | 0.6-0.8 | 79 | 0.42 | -0.107 | -8.354 | +8.247 |
-| AMZN | fifo | 1-2x | 0.8-1 | 367 | 0.29 | -0.670 | -5.204 | +4.535 |
-| AMZN | fifo | >=2x | 0-0.2 | 29 | 0.45 | -3.190 | -10.069 | +6.879 |
+| AMZN | fifo | <0.5x | 0-0.2 | 76 | 0.41 | -0.640 | -8.276 | +7.636 |
+| AMZN | fifo | <0.5x | 0.2-0.4 | 59 | 0.36 | -0.466 | -8.517 | +8.051 |
+| AMZN | fifo | <0.5x | 0.4-0.6 | 58 | 0.45 | -0.098 | -8.543 | +8.445 |
+| AMZN | fifo | <0.5x | 0.6-0.8 | 61 | 0.26 | -0.387 | -6.377 | +5.990 |
+| AMZN | fifo | <0.5x | 0.8-1 | 50 | 0.42 | -0.387 | -7.650 | +7.263 |
+| AMZN | fifo | 0.5-1x | 0-0.2 | 496 | 0.34 | -0.872 | -5.276 | +4.405 |
+| AMZN | fifo | 0.5-1x | 0.2-0.4 | 137 | 0.26 | -1.546 | -4.409 | +2.863 |
+| AMZN | fifo | 0.5-1x | 0.4-0.6 | 118 | 0.29 | -0.730 | -8.174 | +7.444 |
+| AMZN | fifo | 0.5-1x | 0.6-0.8 | 332 | 0.35 | -1.560 | -7.878 | +6.318 |
+| AMZN | fifo | 0.5-1x | 0.8-1 | 439 | 0.36 | -1.174 | -6.530 | +5.356 |
+| AMZN | fifo | 1-2x | 0-0.2 | 176 | 0.38 | -1.603 | -5.784 | +4.181 |
+| AMZN | fifo | 1-2x | 0.2-0.4 | 566 | 0.41 | -1.138 | -5.531 | +4.393 |
+| AMZN | fifo | 1-2x | 0.4-0.6 | 267 | 0.34 | -0.151 | -4.084 | +3.934 |
+| AMZN | fifo | 1-2x | 0.6-0.8 | 79 | 0.42 | -0.131 | -8.354 | +8.223 |
+| AMZN | fifo | 1-2x | 0.8-1 | 367 | 0.29 | -0.581 | -5.204 | +4.624 |
+| AMZN | fifo | >=2x | 0-0.2 | 29 | 0.45 | -3.258 | -10.069 | +6.811 |
 | AMZN | fifo | >=2x | 0.2-0.4 | 76 | 0.38 | -1.697 | -8.632 | +6.934 |
-| AMZN | fifo | >=2x | 0.4-0.6 | 137 | 0.42 | -1.175 | -6.193 | +5.018 |
-| AMZN | fifo | >=2x | 0.6-0.8 | 215 | 0.39 | -1.918 | -7.193 | +5.275 |
-| AMZN | fifo | >=2x | 0.8-1 | 321 | 0.33 | -1.864 | -7.193 | +5.329 |
-| AMZN | through | <0.5x | 0-0.2 | 76 | 0.38 | -0.138 | -8.276 | +8.138 |
-| AMZN | through | <0.5x | 0.2-0.4 | 59 | 0.36 | -0.483 | -8.517 | +8.034 |
-| AMZN | through | <0.5x | 0.4-0.6 | 58 | 0.41 | -0.147 | -8.543 | +8.397 |
-| AMZN | through | <0.5x | 0.6-0.8 | 61 | 0.25 | -0.426 | -6.377 | +5.951 |
-| AMZN | through | <0.5x | 0.8-1 | 50 | 0.40 | -0.390 | -7.650 | +7.260 |
-| AMZN | through | 0.5-1x | 0-0.2 | 496 | 0.33 | -0.832 | -5.276 | +4.445 |
-| AMZN | through | 0.5-1x | 0.2-0.4 | 137 | 0.25 | -1.595 | -4.409 | +2.814 |
-| AMZN | through | 0.5-1x | 0.4-0.6 | 118 | 0.26 | -0.746 | -8.174 | +7.428 |
-| AMZN | through | 0.5-1x | 0.6-0.8 | 332 | 0.34 | -1.595 | -7.878 | +6.283 |
-| AMZN | through | 0.5-1x | 0.8-1 | 439 | 0.33 | -1.137 | -6.530 | +5.393 |
-| AMZN | through | 1-2x | 0-0.2 | 176 | 0.32 | -1.679 | -5.784 | +4.105 |
-| AMZN | through | 1-2x | 0.2-0.4 | 566 | 0.34 | -1.314 | -5.531 | +4.216 |
-| AMZN | through | 1-2x | 0.4-0.6 | 267 | 0.31 | -0.301 | -4.084 | +3.783 |
-| AMZN | through | 1-2x | 0.6-0.8 | 79 | 0.29 | -0.639 | -8.354 | +7.715 |
-| AMZN | through | 1-2x | 0.8-1 | 367 | 0.26 | -0.802 | -5.204 | +4.402 |
-| AMZN | through | >=2x | 0-0.2 | 29 | 0.45 | -3.190 | -10.069 | +6.879 |
-| AMZN | through | >=2x | 0.2-0.4 | 76 | 0.37 | -1.678 | -8.632 | +6.954 |
-| AMZN | through | >=2x | 0.4-0.6 | 137 | 0.40 | -1.179 | -6.193 | +5.015 |
-| AMZN | through | >=2x | 0.6-0.8 | 215 | 0.36 | -1.984 | -7.193 | +5.209 |
-| AMZN | through | >=2x | 0.8-1 | 321 | 0.32 | -1.889 | -7.193 | +5.304 |
+| AMZN | fifo | >=2x | 0.4-0.6 | 137 | 0.42 | -1.169 | -6.193 | +5.025 |
+| AMZN | fifo | >=2x | 0.6-0.8 | 215 | 0.39 | -1.941 | -7.193 | +5.252 |
+| AMZN | fifo | >=2x | 0.8-1 | 321 | 0.33 | -1.893 | -7.193 | +5.300 |
+| AMZN | through | <0.5x | 0-0.2 | 76 | 0.38 | -0.791 | -8.276 | +7.485 |
+| AMZN | through | <0.5x | 0.2-0.4 | 59 | 0.36 | -0.558 | -8.517 | +7.959 |
+| AMZN | through | <0.5x | 0.4-0.6 | 58 | 0.41 | -0.254 | -8.543 | +8.289 |
+| AMZN | through | <0.5x | 0.6-0.8 | 61 | 0.25 | -0.434 | -6.377 | +5.943 |
+| AMZN | through | <0.5x | 0.8-1 | 50 | 0.40 | -0.564 | -7.650 | +7.086 |
+| AMZN | through | 0.5-1x | 0-0.2 | 496 | 0.33 | -0.917 | -5.276 | +4.359 |
+| AMZN | through | 0.5-1x | 0.2-0.4 | 137 | 0.25 | -1.597 | -4.409 | +2.811 |
+| AMZN | through | 0.5-1x | 0.4-0.6 | 118 | 0.26 | -0.801 | -8.174 | +7.373 |
+| AMZN | through | 0.5-1x | 0.6-0.8 | 332 | 0.34 | -1.634 | -7.878 | +6.244 |
+| AMZN | through | 0.5-1x | 0.8-1 | 439 | 0.33 | -1.282 | -6.530 | +5.247 |
+| AMZN | through | 1-2x | 0-0.2 | 176 | 0.32 | -1.678 | -5.784 | +4.106 |
+| AMZN | through | 1-2x | 0.2-0.4 | 566 | 0.34 | -1.401 | -5.531 | +4.130 |
+| AMZN | through | 1-2x | 0.4-0.6 | 267 | 0.31 | -0.453 | -4.084 | +3.632 |
+| AMZN | through | 1-2x | 0.6-0.8 | 79 | 0.29 | -0.664 | -8.354 | +7.691 |
+| AMZN | through | 1-2x | 0.8-1 | 367 | 0.26 | -0.783 | -5.204 | +4.421 |
+| AMZN | through | >=2x | 0-0.2 | 29 | 0.45 | -3.258 | -10.069 | +6.811 |
+| AMZN | through | >=2x | 0.2-0.4 | 76 | 0.37 | -1.732 | -8.632 | +6.900 |
+| AMZN | through | >=2x | 0.4-0.6 | 137 | 0.40 | -1.131 | -6.193 | +5.063 |
+| AMZN | through | >=2x | 0.6-0.8 | 215 | 0.36 | -2.007 | -7.193 | +5.186 |
+| AMZN | through | >=2x | 0.8-1 | 321 | 0.32 | -1.941 | -7.193 | +5.252 |
 | GOOG | touch | <0.5x | 0-0.2 | 54 | 0.24 | +1.667 | -20.278 | +21.944 |
 | GOOG | touch | <0.5x | 0.2-0.4 | 51 | 0.33 | -0.735 | -23.647 | +22.912 |
 | GOOG | touch | <0.5x | 0.4-0.6 | 23 | 0.30 | -2.913 | -19.130 | +16.217 |
@@ -477,46 +477,46 @@ Mean EV per decision (all cells):
 | GOOG | touch | >=2x | 0.4-0.6 | 159 | 0.40 | +0.280 | -11.094 | +11.374 |
 | GOOG | touch | >=2x | 0.6-0.8 | 227 | 0.43 | +0.013 | -12.421 | +12.434 |
 | GOOG | touch | >=2x | 0.8-1 | 147 | 0.37 | -3.670 | -13.796 | +10.126 |
-| GOOG | fifo | <0.5x | 0-0.2 | 54 | 0.22 | +0.968 | -20.278 | +21.246 |
-| GOOG | fifo | <0.5x | 0.2-0.4 | 51 | 0.33 | -0.735 | -23.647 | +22.912 |
-| GOOG | fifo | <0.5x | 0.4-0.6 | 23 | 0.17 | -2.870 | -19.130 | +16.261 |
-| GOOG | fifo | <0.5x | 0.6-0.8 | 35 | 0.29 | -2.757 | -22.300 | +19.543 |
-| GOOG | fifo | <0.5x | 0.8-1 | 69 | 0.19 | -0.302 | -6.884 | +6.582 |
-| GOOG | fifo | 0.5-1x | 0-0.2 | 539 | 0.27 | -0.598 | -11.527 | +10.929 |
-| GOOG | fifo | 0.5-1x | 0.2-0.4 | 107 | 0.40 | +0.558 | -11.248 | +11.806 |
-| GOOG | fifo | 0.5-1x | 0.4-0.6 | 118 | 0.32 | -1.192 | -14.669 | +13.478 |
-| GOOG | fifo | 0.5-1x | 0.6-0.8 | 190 | 0.32 | +0.203 | -17.545 | +17.747 |
-| GOOG | fifo | 0.5-1x | 0.8-1 | 512 | 0.34 | -1.629 | -13.788 | +12.159 |
-| GOOG | fifo | 1-2x | 0-0.2 | 209 | 0.41 | -0.684 | -11.215 | +10.531 |
-| GOOG | fifo | 1-2x | 0.2-0.4 | 712 | 0.33 | -1.188 | -11.314 | +10.126 |
-| GOOG | fifo | 1-2x | 0.4-0.6 | 289 | 0.37 | -1.905 | -11.478 | +9.572 |
-| GOOG | fifo | 1-2x | 0.6-0.8 | 74 | 0.34 | -2.291 | -14.345 | +12.054 |
-| GOOG | fifo | 1-2x | 0.8-1 | 334 | 0.32 | -1.624 | -12.716 | +11.091 |
-| GOOG | fifo | >=2x | 0-0.2 | 19 | 0.58 | -3.395 | -20.105 | +16.711 |
-| GOOG | fifo | >=2x | 0.2-0.4 | 88 | 0.42 | -2.346 | -13.722 | +11.375 |
-| GOOG | fifo | >=2x | 0.4-0.6 | 159 | 0.33 | -0.833 | -11.094 | +10.261 |
-| GOOG | fifo | >=2x | 0.6-0.8 | 227 | 0.36 | -1.045 | -12.421 | +11.376 |
-| GOOG | fifo | >=2x | 0.8-1 | 147 | 0.32 | -4.235 | -13.796 | +9.561 |
-| GOOG | through | <0.5x | 0-0.2 | 54 | 0.20 | +0.935 | -20.278 | +21.213 |
-| GOOG | through | <0.5x | 0.2-0.4 | 51 | 0.33 | -0.735 | -23.647 | +22.912 |
+| GOOG | fifo | <0.5x | 0-0.2 | 54 | 0.22 | +0.872 | -20.278 | +21.150 |
+| GOOG | fifo | <0.5x | 0.2-0.4 | 51 | 0.33 | -1.109 | -23.647 | +22.538 |
+| GOOG | fifo | <0.5x | 0.4-0.6 | 23 | 0.26 | -2.683 | -19.130 | +16.447 |
+| GOOG | fifo | <0.5x | 0.6-0.8 | 35 | 0.34 | -1.653 | -22.300 | +20.647 |
+| GOOG | fifo | <0.5x | 0.8-1 | 69 | 0.19 | -0.306 | -6.884 | +6.578 |
+| GOOG | fifo | 0.5-1x | 0-0.2 | 539 | 0.28 | -0.734 | -11.527 | +10.793 |
+| GOOG | fifo | 0.5-1x | 0.2-0.4 | 107 | 0.46 | +0.229 | -11.248 | +11.477 |
+| GOOG | fifo | 0.5-1x | 0.4-0.6 | 118 | 0.32 | -1.340 | -14.669 | +13.330 |
+| GOOG | fifo | 0.5-1x | 0.6-0.8 | 190 | 0.35 | +0.185 | -17.545 | +17.730 |
+| GOOG | fifo | 0.5-1x | 0.8-1 | 512 | 0.37 | -1.580 | -13.788 | +12.208 |
+| GOOG | fifo | 1-2x | 0-0.2 | 209 | 0.43 | -0.826 | -11.215 | +10.389 |
+| GOOG | fifo | 1-2x | 0.2-0.4 | 712 | 0.33 | -1.278 | -11.314 | +10.036 |
+| GOOG | fifo | 1-2x | 0.4-0.6 | 289 | 0.38 | -1.847 | -11.478 | +9.630 |
+| GOOG | fifo | 1-2x | 0.6-0.8 | 74 | 0.34 | -2.132 | -14.345 | +12.213 |
+| GOOG | fifo | 1-2x | 0.8-1 | 334 | 0.33 | -1.665 | -12.716 | +11.050 |
+| GOOG | fifo | >=2x | 0-0.2 | 19 | 0.63 | -3.382 | -20.105 | +16.723 |
+| GOOG | fifo | >=2x | 0.2-0.4 | 88 | 0.43 | -2.504 | -13.722 | +11.217 |
+| GOOG | fifo | >=2x | 0.4-0.6 | 159 | 0.36 | -0.469 | -11.094 | +10.626 |
+| GOOG | fifo | >=2x | 0.6-0.8 | 227 | 0.36 | -1.030 | -12.421 | +11.390 |
+| GOOG | fifo | >=2x | 0.8-1 | 147 | 0.33 | -4.293 | -13.796 | +9.503 |
+| GOOG | through | <0.5x | 0-0.2 | 54 | 0.20 | +0.811 | -20.278 | +21.089 |
+| GOOG | through | <0.5x | 0.2-0.4 | 51 | 0.33 | -1.114 | -23.647 | +22.533 |
 | GOOG | through | <0.5x | 0.4-0.6 | 23 | 0.17 | -2.870 | -19.130 | +16.261 |
-| GOOG | through | <0.5x | 0.6-0.8 | 35 | 0.29 | -2.757 | -22.300 | +19.543 |
-| GOOG | through | <0.5x | 0.8-1 | 69 | 0.17 | -0.304 | -6.884 | +6.580 |
-| GOOG | through | 0.5-1x | 0-0.2 | 539 | 0.25 | -0.807 | -11.527 | +10.720 |
-| GOOG | through | 0.5-1x | 0.2-0.4 | 107 | 0.38 | +0.121 | -11.248 | +11.369 |
-| GOOG | through | 0.5-1x | 0.4-0.6 | 118 | 0.30 | -1.657 | -14.669 | +13.013 |
-| GOOG | through | 0.5-1x | 0.6-0.8 | 190 | 0.27 | -0.037 | -17.545 | +17.508 |
-| GOOG | through | 0.5-1x | 0.8-1 | 512 | 0.30 | -1.752 | -13.788 | +12.036 |
-| GOOG | through | 1-2x | 0-0.2 | 209 | 0.38 | -0.890 | -11.215 | +10.325 |
-| GOOG | through | 1-2x | 0.2-0.4 | 712 | 0.30 | -1.397 | -11.314 | +9.916 |
-| GOOG | through | 1-2x | 0.4-0.6 | 289 | 0.31 | -2.163 | -11.478 | +9.315 |
-| GOOG | through | 1-2x | 0.6-0.8 | 74 | 0.31 | -2.547 | -14.345 | +11.797 |
-| GOOG | through | 1-2x | 0.8-1 | 334 | 0.31 | -1.602 | -12.716 | +11.114 |
-| GOOG | through | >=2x | 0-0.2 | 19 | 0.58 | -3.395 | -20.105 | +16.711 |
-| GOOG | through | >=2x | 0.2-0.4 | 88 | 0.40 | -2.682 | -13.722 | +11.040 |
-| GOOG | through | >=2x | 0.4-0.6 | 159 | 0.33 | -0.890 | -11.094 | +10.204 |
-| GOOG | through | >=2x | 0.6-0.8 | 227 | 0.33 | -1.152 | -12.421 | +11.269 |
-| GOOG | through | >=2x | 0.8-1 | 147 | 0.32 | -4.235 | -13.796 | +9.561 |
+| GOOG | through | <0.5x | 0.6-0.8 | 35 | 0.29 | -2.534 | -22.300 | +19.766 |
+| GOOG | through | <0.5x | 0.8-1 | 69 | 0.17 | -0.311 | -6.884 | +6.573 |
+| GOOG | through | 0.5-1x | 0-0.2 | 539 | 0.25 | -0.960 | -11.527 | +10.567 |
+| GOOG | through | 0.5-1x | 0.2-0.4 | 107 | 0.38 | +0.115 | -11.248 | +11.362 |
+| GOOG | through | 0.5-1x | 0.4-0.6 | 118 | 0.30 | -1.840 | -14.669 | +12.830 |
+| GOOG | through | 0.5-1x | 0.6-0.8 | 190 | 0.27 | -0.040 | -17.545 | +17.505 |
+| GOOG | through | 0.5-1x | 0.8-1 | 512 | 0.30 | -1.733 | -13.788 | +12.055 |
+| GOOG | through | 1-2x | 0-0.2 | 209 | 0.38 | -1.076 | -11.215 | +10.140 |
+| GOOG | through | 1-2x | 0.2-0.4 | 712 | 0.30 | -1.525 | -11.314 | +9.789 |
+| GOOG | through | 1-2x | 0.4-0.6 | 289 | 0.31 | -2.221 | -11.478 | +9.256 |
+| GOOG | through | 1-2x | 0.6-0.8 | 74 | 0.31 | -2.389 | -14.345 | +11.956 |
+| GOOG | through | 1-2x | 0.8-1 | 334 | 0.31 | -1.683 | -12.716 | +11.032 |
+| GOOG | through | >=2x | 0-0.2 | 19 | 0.58 | -3.443 | -20.105 | +16.663 |
+| GOOG | through | >=2x | 0.2-0.4 | 88 | 0.40 | -2.847 | -13.722 | +10.875 |
+| GOOG | through | >=2x | 0.4-0.6 | 159 | 0.33 | -0.935 | -11.094 | +10.160 |
+| GOOG | through | >=2x | 0.6-0.8 | 227 | 0.33 | -1.334 | -12.421 | +11.086 |
+| GOOG | through | >=2x | 0.8-1 | 147 | 0.32 | -4.317 | -13.796 | +9.479 |
 | INTC | touch | <0.5x | 0-0.2 | 123 | 0.65 | -0.065 | -0.419 | +0.354 |
 | INTC | touch | <0.5x | 0.2-0.4 | 58 | 0.59 | -0.103 | -0.379 | +0.276 |
 | INTC | touch | <0.5x | 0.4-0.6 | 45 | 0.60 | +0.011 | -0.167 | +0.178 |
@@ -602,9 +602,9 @@ Mean EV per decision (all cells):
 | MSFT | fifo | <0.5x | 0.4-0.6 | 38 | 0.61 | -0.434 | -0.474 | +0.039 |
 | MSFT | fifo | <0.5x | 0.6-0.8 | 10 | 0.20 | -0.100 | +0.000 | -0.100 |
 | MSFT | fifo | <0.5x | 0.8-1 | 9 | 0.44 | -0.333 | -0.056 | -0.278 |
-| MSFT | fifo | 0.5-1x | 0-0.2 | 1103 | 0.38 | -0.220 | -0.513 | +0.294 |
-| MSFT | fifo | 0.5-1x | 0.2-0.4 | 562 | 0.29 | -0.157 | -0.275 | +0.117 |
-| MSFT | fifo | 0.5-1x | 0.4-0.6 | 244 | 0.24 | -0.143 | -0.211 | +0.068 |
+| MSFT | fifo | 0.5-1x | 0-0.2 | 1103 | 0.38 | -0.225 | -0.513 | +0.288 |
+| MSFT | fifo | 0.5-1x | 0.2-0.4 | 562 | 0.29 | -0.157 | -0.275 | +0.118 |
+| MSFT | fifo | 0.5-1x | 0.4-0.6 | 244 | 0.24 | -0.156 | -0.211 | +0.055 |
 | MSFT | fifo | 0.5-1x | 0.6-0.8 | 132 | 0.23 | -0.072 | -0.087 | +0.015 |
 | MSFT | fifo | 0.5-1x | 0.8-1 | 52 | 0.10 | -0.087 | +0.346 | -0.433 |
 | MSFT | fifo | 1-2x | 0-0.2 | 504 | 0.36 | -0.194 | -0.421 | +0.226 |
@@ -650,14 +650,14 @@ Mean EV per decision (all cells):
 | ticker | model | in-sample | out-of-sample | 95% CI | OOS bps | posts | crosses | per trade | net of taker fee | always post | always cross |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | AAPL | touch | +0.620 | -0.049 | -0.463 to +0.389 | -0.0085 | 44% | 0% | -0.110 | -0.049 | -0.462 | -6.317 |
-| AAPL | fifo | +0.257 | -0.192 | -0.472 to +0.061 | -0.0330 | 24% | 0% | -0.808 | -0.192 | -1.074 | -6.317 |
-| AAPL | through | +0.154 | -0.256 | -0.528 to -0.002 | -0.0442 | 24% | 0% | -1.081 | -0.256 | -1.315 | -6.317 |
+| AAPL | fifo | +0.235 | -0.229 | -0.506 to +0.017 | -0.0394 | 24% | 0% | -0.965 | -0.229 | -1.118 | -6.317 |
+| AAPL | through | +0.134 | -0.129 | -0.322 to +0.041 | -0.0221 | 10% | 0% | -1.290 | -0.129 | -1.481 | -6.317 |
 | AMZN | touch | +0.066 | +0.005 | -0.108 to +0.107 | +0.0022 | 12% | 0% | +0.039 | +0.005 | -0.570 | -5.630 |
-| AMZN | fifo | +0.027 | -0.051 | -0.129 to +0.028 | -0.0231 | 9% | 0% | -0.574 | -0.051 | -0.913 | -5.630 |
-| AMZN | through | +0.013 | -0.030 | -0.076 to +0.017 | -0.0135 | 2% | 0% | -1.309 | -0.030 | -1.027 | -5.630 |
+| AMZN | fifo | +0.023 | -0.056 | -0.133 to +0.023 | -0.0254 | 9% | 0% | -0.629 | -0.056 | -0.945 | -5.630 |
+| AMZN | through | +0.013 | -0.033 | -0.079 to +0.013 | -0.0149 | 2% | 0% | -1.441 | -0.033 | -1.093 | -5.630 |
 | GOOG | touch | +0.413 | -0.176 | -0.409 to +0.037 | -0.0310 | 32% | 0% | -0.550 | -0.176 | -0.882 | -10.753 |
-| GOOG | fifo | +0.179 | -0.158 | -0.307 to -0.029 | -0.0279 | 11% | 0% | -1.464 | -0.158 | -1.448 | -10.753 |
-| GOOG | through | +0.147 | -0.179 | -0.327 to -0.046 | -0.0315 | 11% | 0% | -1.654 | -0.179 | -1.598 | -10.753 |
+| GOOG | fifo | +0.182 | -0.154 | -0.302 to -0.026 | -0.0271 | 11% | 0% | -1.423 | -0.154 | -1.457 | -10.753 |
+| GOOG | through | +0.143 | -0.182 | -0.328 to -0.047 | -0.0321 | 11% | 0% | -1.686 | -0.182 | -1.677 | -10.753 |
 | INTC | touch | +0.045 | +0.069 | +0.014 to +0.121 | +0.2571 | 80% | 1% | +0.085 | +0.067 | +0.092 | -0.318 |
 | INTC | fifo | +0.008 | +0.002 | +0.000 to +0.004 | +0.0066 | 0% | 1% | +0.250 | -0.000 | -0.122 | -0.318 |
 | INTC | through | +0.008 | +0.002 | +0.000 to +0.004 | +0.0066 | 0% | 1% | +0.250 | -0.000 | -0.126 | -0.318 |
@@ -665,17 +665,17 @@ Mean EV per decision (all cells):
 | MSFT | fifo | +0.005 | +0.003 | -0.003 to +0.010 | +0.0086 | 0% | 1% | +0.300 | -0.000 | -0.175 | -0.330 |
 | MSFT | through | +0.005 | +0.003 | -0.003 to +0.009 | +0.0086 | 0% | 1% | +0.300 | -0.000 | -0.182 | -0.330 |
 
-The in-sample EV exceeds the out-of-sample EV in 13 of 15 ticker × model cases, by +0.197 ticks per decision on average. EV is per share, the CIs come from a block bootstrap over 5-minute blocks, and the bps figures use each decision's own mid.
+The in-sample EV exceeds the out-of-sample EV in 13 of 15 ticker × model cases, by +0.188 ticks per decision on average. EV is per share, the CIs come from a block bootstrap over 5-minute blocks, and the bps figures use each decision's own mid.
 
 ## Does the signal survive realistic fills?
 
-**No.** Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.192, AMZN -0.051, GOOG -0.158, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero. The fee test charges every cross the Reg NMS access-fee cap, $0.003 a share = 0.3 ticks, and credits posts nothing, although a maker would collect a rebate of similar size.
+**No.** Chosen before 12:45 and scored after, the best post-or-cross rule under FIFO fills earns AAPL -0.229, AMZN -0.056, GOOG -0.154, INTC +0.002 and MSFT +0.003 ticks per decision: reliably negative for GOOG; indistinguishable from zero for AAPL, AMZN and MSFT; positive for INTC only because it trades on 1% of decisions for +0.25 ticks each, which a 0.3-tick taker fee wipes out. Touch fills would have said yes: INTC +0.069 ticks per decision, confidence interval above zero. The fee test charges every cross the Reg NMS access-fee cap, $0.003 a share = 0.3 ticks, and credits posts nothing, although a maker would collect a rebate of similar size.
 
 ## C++ core
 
-The replay is sequential and keeps state (queues, ids behind us, timeouts), so it cannot be vectorised, and it is the part worth porting; the NumPy analysis around it is not. cProfile on the Python reference (MSFT, fifo) spends 1.96 s in 4,104,345 function calls. The loop body itself is 68% of that; the rest is spread across millions of tiny list, dict and set operations. `cpp/queue_sim.cpp` ports the loop step for step (ordered maps of live orders by price, a min-heap of deadlines, a sorted id set for the orders behind us), and `cpp/bindings.cpp` exposes it to NumPy through pybind11. `fills.simulate(engine="auto")` uses it when it is built. Its output is bit-identical to the Python reference on every run. That is checked here and in `tests/test_cpp_equivalence.py`: the five real days, seeded streams with hundreds of concurrent orders, and random `hypothesis` event streams (halts, crosses, timestamp ties, orders that cross the book or sit outside the visible levels).
+The replay is sequential and keeps state (queues, ids behind us, timeouts), so it cannot be vectorised, and it is the part worth porting; the NumPy analysis around it is not. cProfile on the Python reference (MSFT, fifo) spends 1.96 s in 4,109,714 function calls. The loop body itself is 70% of that; the rest is spread across millions of tiny list, dict and set operations. `cpp/queue_sim.cpp` ports the loop step for step (ordered maps of live orders by price, a min-heap of deadlines, a sorted id set for the orders behind us), and `cpp/bindings.cpp` exposes it to NumPy through pybind11. `fills.simulate(engine="auto")` uses it when it is built. Its output is bit-identical to the Python reference on every run. That is checked here and in `tests/test_cpp_equivalence.py`: the five real days, seeded streams with hundreds of concurrent orders, and random `hypothesis` event streams (halts, crosses, timestamp ties, orders that cross the book or sit outside the visible levels).
 
-Throughput on this machine (arm64, macOS-26.6.2-arm64-arm-64bit), median of 5 timed runs after one warm-up, time.perf_counter around markout.lob.fills.simulate(engine=...); messages replayed = messages from the first placement to the last order's end; the order set of report 02. The C++ speed-up is 26–47× (median 27× for FIFO). Even the Python reference replays a whole day in at most 0.82 s, so the port matters when the same replay runs over many days, parameter grids or much larger order sets.
+Throughput on this machine (arm64, macOS-27.3.1-arm64-arm-64bit), median of 5 timed runs after one warm-up, time.perf_counter around markout.lob.fills.simulate(engine=...); messages replayed = messages from the first placement to the last order's end; the order set of report 02. The C++ speed-up is 24–49× (median 26× for FIFO). Even the Python reference replays a whole day in at most 0.78 s, so the port matters when the same replay runs over many days, parameter grids or much larger order sets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/g_throughput_dark.png">
@@ -684,43 +684,43 @@ Throughput on this machine (arm64, macOS-26.6.2-arm64-arm-64bit), median of 5 ti
 
 | ticker | model | orders | messages replayed | Python (ms) | C++ (ms) | Python (M msg/s) | C++ (M msg/s) | speed-up | identical |
 |---|---|---|---|---|---|---|---|---|---|
-| AAPL | touch | 9,074 | 378,554 | 433.2 | 12.61 | 0.87 | 30.0 | 34× | yes |
-| AAPL | fifo | 9,074 | 378,658 | 456.6 | 14.27 | 0.83 | 26.5 | 32× | yes |
-| AAPL | through | 9,074 | 378,658 | 449.8 | 13.10 | 0.84 | 28.9 | 34× | yes |
-| AMZN | touch | 9,074 | 259,120 | 322.8 | 9.61 | 0.80 | 27.0 | 34× | yes |
-| AMZN | fifo | 9,074 | 259,120 | 345.7 | 11.91 | 0.75 | 21.8 | 29× | yes |
-| AMZN | through | 9,074 | 259,722 | 331.8 | 10.05 | 0.78 | 25.8 | 33× | yes |
-| GOOG | touch | 9,074 | 141,631 | 190.1 | 6.54 | 0.75 | 21.7 | 29× | yes |
-| GOOG | fifo | 9,074 | 141,631 | 201.2 | 7.81 | 0.70 | 18.1 | 26× | yes |
-| GOOG | through | 9,074 | 141,631 | 193.2 | 6.80 | 0.73 | 20.8 | 28× | yes |
-| INTC | touch | 9,074 | 574,518 | 624.2 | 13.62 | 0.92 | 42.2 | 46× | yes |
-| INTC | fifo | 9,074 | 575,144 | 824.3 | 32.27 | 0.70 | 17.8 | 26× | yes |
-| INTC | through | 9,074 | 575,144 | 644.3 | 13.70 | 0.89 | 42.0 | 47× | yes |
-| MSFT | touch | 9,074 | 633,523 | 667.2 | 14.37 | 0.95 | 44.1 | 46× | yes |
-| MSFT | fifo | 9,074 | 633,769 | 794.2 | 29.13 | 0.80 | 21.8 | 27× | yes |
-| MSFT | through | 9,074 | 633,769 | 697.8 | 15.95 | 0.91 | 39.7 | 44× | yes |
+| AAPL | touch | 9,074 | 378,554 | 398.1 | 11.35 | 0.95 | 33.3 | 35× | yes |
+| AAPL | fifo | 9,074 | 378,658 | 462.9 | 13.46 | 0.82 | 28.1 | 34× | yes |
+| AAPL | through | 9,074 | 378,658 | 420.3 | 11.94 | 0.90 | 31.7 | 35× | yes |
+| AMZN | touch | 9,074 | 259,120 | 303.5 | 9.05 | 0.85 | 28.6 | 34× | yes |
+| AMZN | fifo | 9,074 | 259,120 | 319.4 | 10.94 | 0.81 | 23.7 | 29× | yes |
+| AMZN | through | 9,074 | 259,722 | 310.9 | 9.23 | 0.84 | 28.1 | 34× | yes |
+| GOOG | touch | 9,074 | 141,631 | 176.3 | 5.89 | 0.80 | 24.1 | 30× | yes |
+| GOOG | fifo | 9,074 | 141,631 | 187.8 | 7.19 | 0.75 | 19.7 | 26× | yes |
+| GOOG | through | 9,074 | 141,631 | 183.0 | 6.17 | 0.77 | 23.0 | 30× | yes |
+| INTC | touch | 9,074 | 574,518 | 580.0 | 12.19 | 0.99 | 47.1 | 48× | yes |
+| INTC | fifo | 9,074 | 575,144 | 745.8 | 31.73 | 0.77 | 18.1 | 24× | yes |
+| INTC | through | 9,074 | 575,144 | 632.5 | 12.98 | 0.91 | 44.3 | 49× | yes |
+| MSFT | touch | 9,074 | 633,523 | 640.0 | 14.09 | 0.99 | 45.0 | 45× | yes |
+| MSFT | fifo | 9,074 | 633,769 | 782.2 | 30.04 | 0.81 | 21.1 | 26× | yes |
+| MSFT | through | 9,074 | 633,769 | 694.7 | 14.78 | 0.91 | 42.9 | 47× | yes |
 
 <details><summary>cProfile of the Python reference (top rows by own time)</summary>
 
 ```
-4104345 function calls (4104339 primitive calls) in 1.962 seconds
+4109714 function calls (4109708 primitive calls) in 1.958 seconds
 
    Ordered by: internal time
-   List reduced from 68 to 12 due to restriction <12>
+   List reduced from 70 to 12 due to restriction <12>
 
    ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-        1    1.333    1.333    1.932    1.932 src/markout/lob/fills.py:168(simulate_python)
-       15    0.109    0.007    0.109    0.007 {method 'tolist' of 'numpy.ndarray' objects}
-   558302    0.070    0.000    0.070    0.000 src/markout/lob/fills.py:295(<listcomp>)
-   558302    0.068    0.000    0.068    0.000 src/markout/lob/fills.py:293(<listcomp>)
-     9074    0.063    0.000    0.063    0.000 src/markout/lob/fills.py:231(<lambda>)
-   508099    0.061    0.000    0.061    0.000 src/markout/lob/fills.py:286(<listcomp>)
-   508099    0.060    0.000    0.060    0.000 src/markout/lob/fills.py:288(<listcomp>)
-     9074    0.040    0.000    0.040    0.000 src/markout/lob/fills.py:159(_depth)
-   633768    0.031    0.000    0.031    0.000 {method 'get' of 'dict' objects}
-        1    0.030    0.030    1.962    1.962 src/markout/lob/fills.py:363(simulate)
-   557314    0.030    0.000    0.030    0.000 {method 'add' of 'set' objects}
-   446756    0.021    0.000    0.021    0.000 {method 'discard' of 'set' objects}
+        1    1.371    1.371    1.921    1.921 src/markout/lob/fills.py:209(simulate_python)
+   559128    0.074    0.000    0.074    0.000 src/markout/lob/fills.py:388(<listcomp>)
+       16    0.073    0.005    0.073    0.005 {method 'tolist' of 'numpy.ndarray' objects}
+   559128    0.071    0.000    0.071    0.000 src/markout/lob/fills.py:386(<listcomp>)
+   508102    0.064    0.000    0.064    0.000 src/markout/lob/fills.py:379(<listcomp>)
+   508102    0.061    0.000    0.061    0.000 src/markout/lob/fills.py:381(<listcomp>)
+        1    0.040    0.040    0.040    0.040 src/markout/lob/fills.py:250(<listcomp>)
+        1    0.037    0.037    1.958    1.958 src/markout/lob/fills.py:478(simulate)
+   633768    0.036    0.000    0.036    0.000 {method 'get' of 'dict' objects}
+     9074    0.034    0.000    0.034    0.000 src/markout/lob/fills.py:200(_depth)
+   562175    0.033    0.000    0.033    0.000 {method 'add' of 'set' objects}
+   451631    0.022    0.000    0.022    0.000 {method 'discard' of 'set' objects}
 ```
 
 </details>
@@ -731,6 +731,7 @@ Build: `make cpp` (CMake + pybind11; `-O3 -ffp-contract=off`, no fast-math, so f
 
 - **One day, 2012.** Five stocks on 2012-06-21. Queue dynamics, fees and the tick-size regime of these names have changed since, and one day is a small sample for anything intraday.
 - **No impact of our own orders.** Each hypothetical order is replayed alone. Nobody reacts to it, and it takes no liquidity away from anyone else. Real queue position also depends on latency, which is zero here.
-- **Queue-model assumptions.** The queue ahead is an aggregate share count, not a list of orders. Any cancel of an id not seen joining after us is assumed to be ahead of us. Every visible execution at our price consumes the queue ahead first, whichever order it hit. A print through our price, or the opposite quote reaching it, fills the whole order. Orders are cancelled when their price leaves the 10 visible levels, because LOBSTER records nothing deeper.
-- **Fees, rebates and hidden liquidity.** Exchange fees and maker rebates are excluded. Hidden executions are ignored by FIFO, and nearly all of them print inside the spread (midpoint orders).
+- **Queue-model assumptions.** The queue ahead is an aggregate share count, not a list of orders, and any order not seen joining after us is assumed to stand ahead of us. A new order from the other side at our price is assumed to trade with us, although some would have stepped back ([report 07](07_many_days.md) shows what changes if all of them did). Orders are cancelled when their price leaves the 10 visible levels, because LOBSTER records nothing deeper.
+- **Better prices than displayed.** NASDAQ ranks some orders one tick better than it shows them, and its own feed gives the real price when they trade ([report 09](09_real_orders.md)). These files put every visible execution at the displayed price, so a few of them may have happened one tick better.
+- **Fees, rebates and hidden liquidity.** Exchange fees and maker rebates are excluded. Hidden orders cannot be seen until they trade. 77% to 91% of these trades, depending on the stock, are inside the spread that stood before them. Hidden orders tied to the midpoint would have moved with our quote, which the replay cannot know.
 - **Level-1 OFI.** Changes behind the best are invisible to e_n, as the flickering-quote window shows.
