@@ -20,7 +20,8 @@ SHIFTS = (0.0, -1.0, -2.0, -3.0)  # vol points below VIX at which the straddle i
 
 def kelly_after_2008(pnl: pd.Series) -> dict:
     """Kelly sizes fitted on 1993-2007 outcomes, then lived through 2008 onward."""
-    pre, post = pnl.loc[:"2007-12-31"].to_numpy(), pnl.loc["2008-01-01":].to_numpy()
+    pre, after = pnl.loc[:"2007-12-31"].to_numpy(), pnl.loc["2008-01-01":]
+    post = after.to_numpy()
     k_pre = S.kelly_exact(pre)
     sims = []
     for label, v in [
@@ -40,15 +41,29 @@ def kelly_after_2008(pnl: pd.Series) -> dict:
                 "busted": busted,
             }
         )
-    worst_post = pnl.loc["2008-01-01":]
-    v_survive = 0.999 / -worst_post.min()
+    v_survive = 0.999 / -post.min()
     return {
         "kelly_pre2008": k_pre,
         "kelly_after_2008": sims,
-        "post2008_worst": {"date": str(worst_post.idxmin().date()), "pnl": float(worst_post.min())},
+        "post2008_worst": {"date": day(after.idxmin()), "pnl": float(post.min())},
         "survivable_vega_per_100": 100 * v_survive,
         "survivable_share_of_pre2008_kelly": v_survive / k_pre["v_star"],
     }
+
+
+def day(t) -> str:
+    """A roll date as 2008-10-01, a calendar month as 2008-10."""
+    return str(t.date()) if isinstance(t, pd.Timestamp) else str(t)
+
+
+def calendars(days: pd.DataFrame) -> list[pd.Series]:
+    """The H monthly calendars inside a ladder: calendar k sells on trading days k, k + H, k + 2H, ..."""
+    return [days.iloc[k :: S.H].sum(axis=1) for k in range(S.H)]
+
+
+def spread(values) -> dict:
+    v = np.asarray(values, float)
+    return {"lo": float(v.min()), "median": float(np.median(v)), "hi": float(v.max())}
 
 
 def atm_gap(fr: pd.DataFrame) -> dict | None:
@@ -71,17 +86,34 @@ def atm_gap(fr: pd.DataFrame) -> dict | None:
 
 
 def straddle_analysis(fr: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
-    """The same premium collected with a delta-hedged ATM straddle: same months, same implied
+    """The same premium collected with a delta-hedged ATM straddle: same closes, same implied
     vol, same 0.5 vol point cost, plus 1 bp per unit of index traded for the hedge."""
-    res = ST.run(fr, LONG)
+    each, st_days = ST.every_close(fr, LONG)
+    sw_days, _ = S.swap_days(fr, S.RULES[0], LONG)
+    days = {"var_swap": sw_days, "straddle": st_days}
+    months = pd.DataFrame({k: S.ladder(d, fr.index) for k, d in days.items()})
+    single = {k: calendars(d) for k, d in days.items()}
     inst = {}
-    for col in ("var_swap", "straddle"):
+    for col in days:
+        by_day = [kelly_after_2008(c) for c in single[col]]
+        fits = [S.kelly_exact(c.to_numpy()) for c in single[col]]
         inst[col] = {
-            **S.stats(ST.as_strategy(res, col)),
-            "kelly": S.kelly_exact(res[col].to_numpy()),
-            **kelly_after_2008(res[col]),
+            **S.stats(months[col]),
+            "kelly": S.kelly_exact(months[col].to_numpy()),
+            **kelly_after_2008(months[col]),
+            "calendars": {
+                "sharpe_ann": spread([S.stats(c)["sharpe_ann"] for c in single[col]]),
+                "worst_pnl": spread([c.min() for c in single[col]]),
+                "continuous_over_exact": spread([f["v_continuous"] / f["v_star"] for f in fits]),
+                "continuous_over_ruin": spread([f["v_continuous"] / f["v_max"] for f in fits]),
+                "busted": {
+                    b["sizing"]: sum(r["kelly_after_2008"][i]["busted"] for r in by_day)
+                    for i, b in enumerate(by_day[0]["kelly_after_2008"])
+                },
+                "best_quarter_drawdown": max(r["kelly_after_2008"][3]["max_drawdown"] for r in by_day),
+            },
         }
-    g, attr = res["gross"], res["attribution"]
+    g, attr = each["gross"], each["attribution"]
 
     def month(d, r) -> dict:
         return {
@@ -94,42 +126,77 @@ def straddle_analysis(fr: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
             "straddle": float(r.straddle),
         }
 
-    worse = res[res["straddle"] < res["var_swap"]]  # months the straddle did worse
+    worst: list[dict] = []  # the five worst sale dates that do not share a day with a worse one
+    at = pd.Series(np.arange(len(each)), index=each.index)
+    for d, r in each.sort_values("var_swap").iterrows():
+        if all(abs(at[d] - at[pd.Timestamp(w["date"])]) >= S.H for w in worst):
+            worst.append(month(d, r))
+        if len(worst) == 5:
+            break
+    worse = each[each["straddle"] < each["var_swap"]]  # sale dates on which the straddle did worse
     rel = worse["straddle"].idxmin() if len(worse) else None
     sim = ((results.load("options") or {}).get("hedging") or {}).get("attribution") or []
     shifts = []
     for sh in SHIFTS:
-        rr = res if sh == 0 else ST.run(fr, LONG, vol_shift=sh)
-        st = S.stats(ST.as_strategy(rr, "straddle"))
+        dd = st_days if sh == 0 else ST.every_close(fr, LONG, vol_shift=sh)[1]
+        m = S.ladder(dd, fr.index)
+        st = S.stats(m)
         shifts.append(
             {
                 "shift": sh,
                 "sharpe_ann": st["sharpe_ann"],
                 "mean_pnl": st["mean_pnl"],
                 "worst_pnl": st["worst_pnl"],
-                "v_star": S.kelly_exact(rr["straddle"].to_numpy())["v_star"],
+                "v_star": S.kelly_exact(m.to_numpy())["v_star"],
+                "calendars_below_swap": sum(
+                    S.stats(a)["sharpe_ann"] < S.stats(b)["sharpe_ann"]
+                    for a, b in zip(calendars(dd), single["var_swap"])
+                ),
             }
         )
+    ratio = [a.min() / b.min() for a, b in zip(single["straddle"], single["var_swap"])]
     out = {
-        "period": [str(res.index.min().date()), str(res.index.max().date())],
-        "rolls": int(len(res)),
+        "period": [day(months.index.min()), day(months.index.max())],
+        "months": int(len(months)),
+        "closes": int(len(each)),
         "instruments": inst,
-        "corr": float(np.corrcoef(res["var_swap"], res["straddle"])[0, 1]),
+        "corr": float(np.corrcoef(months["var_swap"], months["straddle"])[0, 1]),
         "attribution_r2": float(1 - np.var(g - attr) / np.var(g)),
         "sim_daily_attribution_r2": next((a["attr_r2"] for a in sim if a["label"] == "1 day"), None),
-        "mean_hedge_cost": float(res["hedge_cost"].mean()),
-        "worst": [month(d, r) for d, r in res.nsmallest(5, "var_swap").iterrows()],
-        "straddle_worse": month(rel, res.loc[rel]) if rel is not None else None,
+        "mean_hedge_cost": float(each["hedge_cost"].mean()),
+        "worst_ratio_calendars": spread(ratio),
+        "worst": worst,
+        "straddle_worse": month(rel, each.loc[rel]) if rel is not None else None,
+        "share_straddle_worse_in_losses": float((worse["var_swap"] < 0).sum() / (each["var_swap"] < 0).sum()),
         "shifts": shifts,
         "atm_gap": atm_gap(fr),
     }
-    return out, res
+    return out, months
 
 
-def analyse(fr: pd.DataFrame) -> tuple[dict, dict, pd.DataFrame]:
-    from markout.evaluation.bootstrap import sharpe_ci
+def interval_coverage(months: pd.DataFrame, rule: str, reps: int = 300, n_boot: int = 500) -> dict:
+    """How often the 95% intervals would cover the truth if these months were the whole truth: draw
+    new histories of the same length from them, build the intervals, count."""
+    from markout.evaluation.bootstrap import sharpe_ci, sharpe_diff_ci
+    from markout.evaluation.dsr import sharpe
+
+    x = months[[rule, "always"]].to_numpy()
+    truth = sharpe(x[:, 0]) - sharpe(x[:, 1]), sharpe(x[:, 1])
+    rng = np.random.default_rng(0)
+    hits = np.zeros(2)
+    for i in range(reps):
+        y = x[rng.integers(0, len(x), len(x))]
+        gain = sharpe_diff_ci(y[:, 0], y[:, 1], n_boot=n_boot, block=1.0, seed=i)
+        own = sharpe_ci(y[:, 1], n_boot=n_boot, block=1.0, seed=i)
+        hits += [gain["lo"] <= truth[0] <= gain["hi"], own["lo"] <= truth[1] <= own["hi"]]
+    return {"reps": reps, "gain": float(hits[0] / reps), "sharpe": float(hits[1] / reps)}
+
+
+def analyse(fr: pd.DataFrame) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.Series]:
+    from markout.evaluation.bootstrap import sharpe_ci, sharpe_diff_ci
     from markout.evaluation.dsr import deflated_sharpe
 
+    A = np.sqrt(S.ROLLS_PER_YEAR)
     valid = fr.dropna(subset=["rv"])
     prem = valid["vix"] - valid["rv_vol"]
     out = {
@@ -140,55 +207,108 @@ def analyse(fr: pd.DataFrame) -> tuple[dict, dict, pd.DataFrame]:
         "share_implied_above": float((prem > 0).mean()),
         "corr_vix_rv": float(np.corrcoef(valid["vix"], valid["rv_vol"])[0, 1]),
     }
-    runs, rows = {}, []
-    for rule in S.RULES:
-        res = S.run(fr, rule, COMMON)
-        runs[rule.name] = res
-        st = S.stats(res)
-        ci = sharpe_ci(res["pnl"].to_numpy(), level=0.95, n_boot=5000, seed=0)
+    sold = {r.name: S.swap_days(fr, r, COMMON) for r in S.RULES}
+    months = pd.DataFrame({k: S.ladder(d, fr.index) for k, (d, _) in sold.items()})
+    single = {k: calendars(d) for k, (d, _) in sold.items()}
+    by_day = pd.DataFrame({k: [S.stats(c)["sharpe_ann"] for c in cs] for k, cs in single.items()})
+    rows = []
+    for name, (_, traded) in sold.items():
+        ci = sharpe_ci(months[name].to_numpy(), level=0.95, n_boot=5000, seed=0)
+        gain = None
+        if name != "always":
+            g = sharpe_diff_ci(months[name].to_numpy(), months["always"].to_numpy(), level=0.95, n_boot=5000, seed=0)
+            gain = {k: A * g[k] for k in ("point", "lo", "hi")}
         rows.append(
             {
-                "rule": rule.name,
-                **st,
-                "sharpe_lo": ci["lo"] * np.sqrt(S.ROLLS_PER_YEAR),
-                "sharpe_hi": ci["hi"] * np.sqrt(S.ROLLS_PER_YEAR),
+                "rule": name,
+                **S.stats(months[name]),
+                "share_traded": float(traded.mean()),
+                "sharpe_lo": ci["lo"] * A,
+                "sharpe_hi": ci["hi"] * A,
+                "gain": gain,
+                "calendars": {
+                    **spread(by_day[name]),
+                    "above_always": int((by_day[name] > by_day["always"]).sum()),
+                    "smaller_drawdown": sum(
+                        S.stats(c)["max_drawdown"] > S.stats(b)["max_drawdown"]
+                        for c, b in zip(single[name], single["always"])
+                    ),
+                    "worst_pnl": spread([c.min() for c in single[name]]),
+                },
             }
         )
+    out["closes"] = int(len(sold["always"][1]))
     out["rules"] = rows
-    best = max(rows, key=lambda r: r["sharpe_ann"])
-    trial_srs = np.array([r["mean_pnl"] / r["sd_pnl"] for r in rows])
-    out["best_rule"] = best["rule"]
-    out["dsr"] = deflated_sharpe(runs[best["rule"]]["pnl"].to_numpy(), trial_srs=trial_srs, n_trials=len(rows))
+
+    def deflate(pnl: pd.DataFrame) -> tuple[str, dict]:
+        srs = (pnl.mean() / pnl.std(ddof=1)).fillna(0.0)
+        name = str(srs.idxmax())
+        return name, deflated_sharpe(pnl[name].to_numpy(), trial_srs=srs.to_numpy(), n_trials=len(srs))
+
+    best_rule, out["dsr"] = deflate(months)
+    out["best_rule"] = best_rule
+    # what one calendar would have reported, for each of the H days it could have started on
+    picks = [deflate(pd.DataFrame({name: cs[k].to_numpy() for name, cs in single.items()})) for k in range(S.H)]
+    first, best0 = by_day.iloc[0], picks[0][0]
+    worst0 = [c.min() for c in single["always"]]
+    out["one_calendar"] = {
+        "sharpe": by_day.to_dict("list"),
+        "first_day": str(sold["always"][0].index[0].date()),
+        "first": {k: float(v) for k, v in first.items()},
+        "first_best": best0,
+        "first_dsr": float(picks[0][1]["dsr"]),
+        "first_rank": int((by_day[best0] > first[best0]).sum()) + 1,
+        "first_best_range": spread(by_day[best0]),
+        "first_worst": float(worst0[0]),
+        "first_worst_rank": int(np.sum(np.array(worst0) > worst0[0])) + 1,
+        "worst_range": spread(worst0),
+        "best_rule_counts": pd.Series([p[0] for p in picks]).value_counts().to_dict(),
+        "dsr_above_95": sum(p[1]["dsr"] >= 0.95 for p in picks),
+        "calendars": S.H,
+    }
+    out["coverage"] = interval_coverage(months, best_rule)
+    shown = [
+        "always",
+        "contango",
+        out["best_rule"] if out["best_rule"] not in ("always", "contango") else "har + contango",
+    ]
+    out["shown"] = shown
     out["costs"] = [
         {
             "cost_vol": c,
             **{
-                r.name: S.stats(S.run(fr, r, COMMON, cost_vol=c))["sharpe_ann"]
-                for r in (S.RULES[0], S.RULES[1], S.RULES[4])
+                r.name: S.stats(S.ladder(S.swap_days(fr, r, COMMON, cost_vol=c)[0], fr.index))["sharpe_ann"]
+                for r in S.RULES
+                if r.name in shown
             },
         }
         for c in COSTS
     ]
-    worst = runs["always"].nsmallest(5, "pnl")
+    # by calendar month: VIX at the last close before it, the index's realized vol within it
+    r2 = fr["r"] ** 2
+    m = fr.index.to_period("M")
+    realized = 100 * np.sqrt(252 * r2.groupby(m).mean())
+    before = fr["vix"].groupby(m).last().shift(1)
     out["worst_months"] = [
         {
-            "date": str(d.date()),
-            "vix": float(r.vix),
-            "realized": float(r.rv_vol),
-            "pnl": float(r.pnl),
-            "traded_by_best": bool(runs[best["rule"]].loc[d, "traded"]),
+            "month": str(t),
+            "vix": float(before[t]),
+            "realized": float(realized[t]),
+            **{k: float(months.loc[t, k]) for k in shown},
         }
-        for d, r in worst.iterrows()
+        for t in months["always"].nsmallest(5).index
     ]
     # sizing: exact Kelly on the long history, then the same rule under estimation error
-    long_res = S.run(fr, S.RULES[0], LONG)
-    out["kelly_full"] = S.kelly_exact(long_res["pnl"].to_numpy())
-    out.update(kelly_after_2008(long_res["pnl"]))
-    out["long_period"] = [str(long_res.index.min().date()), str(long_res.index.max().date())]
-    return out, runs, long_res
+    long_months = S.ladder(S.swap_days(fr, S.RULES[0], LONG)[0], fr.index)
+    out["kelly_full"] = S.kelly_exact(long_months.to_numpy())
+    out.update(kelly_after_2008(long_months))
+    out["long_period"] = [day(long_months.index.min()), day(long_months.index.max())]
+    return out, months, by_day, long_months
 
 
-def figures(fr: pd.DataFrame, a: dict, runs: dict, long_res: pd.DataFrame, sres: pd.DataFrame) -> None:
+def figures(
+    fr: pd.DataFrame, a: dict, months: pd.DataFrame, by_day: pd.DataFrame, long_months: pd.Series, both: pd.DataFrame
+) -> None:
     m = fr.dropna(subset=["rv"]).resample("ME").last()
 
     def vix_rv():
@@ -204,42 +324,102 @@ def figures(fr: pd.DataFrame, a: dict, runs: dict, long_res: pd.DataFrame, sres:
 
     def hist():
         fig, ax = mp.subplots(w=6.4, h=3.4)
-        p = runs["always"]["pnl"].to_numpy()
-        ax.hist(p, bins=60, color=mp.series(0), edgecolor=mp.surface(), linewidth=0.6)
+        ax.hist(months["always"], bins=60, color=mp.series(0), edgecolor=mp.surface(), linewidth=0.6)
         ax.axvline(0, color=mp.baseline_color(), linewidth=0.9)
-        ax.set_xlabel("PnL per $1 of vega sold, one month")
+        ax.set_xlabel(r"PnL per \$1 of vega, one calendar month")
         ax.set_ylabel("months")
-        mp.title(ax, "Small gains, rare large losses", f"Selling variance every month since {COMMON[:4]}")
+        mp.title(ax, "Small gains, rare large losses", f"Selling variance at every close since {COMMON[:4]}")
         return fig
 
     mp.render("h_pnl_hist", hist)
 
     def cum():
         fig, ax = mp.subplots(h=3.6)
-        for i, name in enumerate(["always", "contango", "har + contango"]):
-            res = runs[name]
-            ax.plot(res.index, res["pnl"].cumsum(), color=mp.series(i), label=name)
+        for i, name in enumerate(a["shown"]):
+            ax.plot(months.index.to_timestamp(how="end"), months[name].cumsum(), color=mp.series(i), label=name)
         mp.zero_line(ax)
-        ax.set_ylabel("cumulative PnL per $1 of vega")
+        ax.set_ylabel(r"cumulative PnL per \$1 of vega")
         mp.legend(ax, loc="upper left")
         mp.title(
             ax,
-            "Selling one month of S&P variance at a time",
-            "0.5 vol point cost per trade; rules use only what is known at each roll",
+            "Selling one month of S&P variance, a little at every close",
+            "0.5 vol point cost per trade; rules use only what is known at each close",
         )
         return fig
 
     mp.render("h_cumulative", cum)
 
-    post = long_res.loc["2008-01-01":, "pnl"].to_numpy()
-    dates = long_res.loc["2008-01-01":].index
+    def start_days():
+        fig, ax = mp.subplots(h=3.5)
+        names = list(by_day.columns)
+        ladder = {r["rule"]: r["sharpe_ann"] for r in a["rules"]}
+        for i, name in enumerate(names):
+            y = len(names) - 1 - i
+            ax.scatter(
+                by_day[name],
+                np.full(len(by_day), y),
+                s=38,
+                color=mp.series(0),
+                alpha=0.5,
+                linewidths=0,
+                label="one of the 21 possible calendars" if i == 0 else None,
+            )
+            ax.scatter(
+                [by_day[name].iloc[0]],
+                [y],
+                s=62,
+                facecolors="none",
+                edgecolors=mp.ink(),
+                linewidths=1.3,
+                zorder=3,
+                label=f"the one starting {a['one_calendar']['first_day']}" if i == 0 else None,
+            )
+            ax.scatter(
+                [ladder[name]],
+                [y],
+                s=62,
+                marker="D",
+                color=mp.series(1),
+                edgecolors=mp.surface(),
+                linewidths=1.2,
+                zorder=4,
+                label="all 21 at once (the ladder)" if i == 0 else None,
+            )
+        ax.axvline(0, color=mp.baseline_color(), linewidth=0.9)
+        ax.set_yticks(range(len(names)), names[::-1])
+        ax.set_ylim(-0.6, len(names) + 0.1)
+        ax.grid(False, axis="y")
+        ax.grid(True, axis="x")
+        ax.set_xlabel("annualized Sharpe")
+        mp.legend(
+            ax,
+            loc="upper right",
+            ncol=3,
+            columnspacing=1.2,
+            handletextpad=0.3,
+            frameon=True,
+            facecolor=mp.surface(),
+            edgecolor="none",
+            framealpha=1.0,
+        )
+        mp.title(ax, "The same rule, a different first day", "Every dot is the same strategy on the same data")
+        return fig
+
+    mp.render("h_start_days", start_days)
+
+    after = long_months.loc["2008-01":]
 
     def kelly():
         fig, ax = mp.subplots(h=3.6)
         for i, s in enumerate(a["kelly_after_2008"][1:]):
             v = s["vega_per_100"] / 100
-            w = S.wealth_path(post, v)
-            ax.plot(dates, np.maximum(w, 1e-3), color=mp.series(i), label=f"{s['sizing']} ({s['vega_per_100']:.2f})")
+            w = S.wealth_path(after.to_numpy(), v)
+            ax.plot(
+                after.index.to_timestamp(how="end"),
+                np.maximum(w, 1e-3),
+                color=mp.series(i),
+                label=f"{s['sizing']} ({s['vega_per_100']:.2f})",
+            )
         ax.set_yscale("log")
         ax.set_ylabel("wealth (start = 1, log scale)")
         ax.set_ylim(5e-4, None)
@@ -252,7 +432,13 @@ def figures(fr: pd.DataFrame, a: dict, runs: dict, long_res: pd.DataFrame, sres:
             fontsize=8.5,
             color=mp.ink("secondary"),
         )
-        mp.legend(ax, loc="center right", title=r"sizing fitted on 1993–2007 (\$ vega per \$100)", title_fontsize=8.5)
+        mp.legend(
+            ax,
+            loc="center",
+            bbox_to_anchor=(0.41, 0.33),
+            title=r"sizing fitted on 1993–2007 (\$ vega per \$100)",
+            title_fontsize=8.5,
+        )
         mp.title(ax, "Kelly sizing chosen before 2008, lived through it", "Always-sell rule, 0.5 vol point cost")
         return fig
 
@@ -260,17 +446,14 @@ def figures(fr: pd.DataFrame, a: dict, runs: dict, long_res: pd.DataFrame, sres:
 
     def straddle():
         fig, ax = mp.subplots(w=6.4, h=4.6)
-        x, y = sres["var_swap"], sres["straddle"]
+        x, y = both["var_swap"], both["straddle"]
         lo, hi = min(x.min(), y.min()) - 4, max(x.max(), y.max()) + 4
         ax.plot([lo, hi], [lo, hi], color=mp.ink("muted"), linewidth=1.0, linestyle="--", label="same PnL")
-        ax.scatter(x, y, s=14, color=mp.series(0), alpha=0.65, linewidths=0, label="one month")
-        worse = sres[sres["straddle"] < sres["var_swap"]]  # the straddle's worst month relative to the swap
-        marked = list(sres.nsmallest(4, "var_swap").index) + ([worse["straddle"].idxmin()] if len(worse) else [])
-        for d in marked:
-            r = sres.loc[d]
+        ax.scatter(x, y, s=14, color=mp.series(0), alpha=0.65, linewidths=0, label="one calendar month")
+        for t in both.nsmallest(5, "var_swap").index:
             ax.annotate(
-                str(d.date()),
-                xy=(r.var_swap, r.straddle),
+                str(t),
+                xy=(both.loc[t, "var_swap"], both.loc[t, "straddle"]),
                 xytext=(7, 0),
                 textcoords="offset points",
                 va="center",
@@ -278,15 +461,14 @@ def figures(fr: pd.DataFrame, a: dict, runs: dict, long_res: pd.DataFrame, sres:
                 color=mp.ink("secondary"),
             )
         ax.set_xlim(lo, hi)
-        ax.set_ylim(lo, hi)
-        ax.set_xlabel(r"short variance swap: PnL per \$1 of vega, one month")
-        ax.set_ylabel("short straddle, delta-hedged daily")
-        mp.legend(ax, loc="upper left")
+        ax.set_ylim(min(y.min(), -40) - 4, y.max() + 6)
+        ax.set_xlabel(r"short variance swaps: PnL per \$1 of vega")
+        ax.set_ylabel("short straddles, delta-hedged daily")
+        mp.legend(ax, loc="lower right")
         mp.title(
             ax,
-            "Same months, same implied vol: the straddle's crashes are milder",
-            f"{sres.index.min().year}–{sres.index.max().year}, both priced at VIX, 0.5 vol point cost; "
-            "labels are roll dates",
+            "Same closes, same implied vol: the straddle's crashes are milder",
+            f"{both.index.min().year}–{both.index.max().year}, both sold at every close at VIX, 0.5 vol point cost",
         )
         return fig
 
@@ -309,23 +491,26 @@ def straddle_section(sd: dict) -> list[str]:
             "ruin at": 100 * s["kelly"]["v_max"],
             "mu/sigma^2": 100 * s["kelly"]["v_continuous"],
         }
-        for label, s in (("short variance swap", vs), ("short straddle, delta-hedged", st))
+        for label, s in (("short variance swaps", vs), ("short straddles, delta-hedged", st))
     ]
-    fractions = st["kelly_after_2008"][1:]  # full, half, quarter
-    alive = [s for s in fractions if not s["busted"]]
-    vs_alive = [s for s in vs["kelly_after_2008"][1:] if not s["busted"]]
+    alive = [s for s in st["kelly_after_2008"][1:] if not s["busted"]]  # full, half, quarter
+    bust = st["calendars"]["busted"]
+    single = (
+        f" On the {S.H} single calendars, half Kelly is wiped out on {bust['half Kelly']} and a quarter on "
+        f"{bust['quarter Kelly']}."
+    )
     if alive:
-        busted = [s["sizing"] for s in fractions if s["busted"]]
+        busted = [s["sizing"] for s in st["kelly_after_2008"][1:] if s["busted"]]
         survival = (
             f"Fitted on 1993–2007 alone, the straddle's {alive[0]['sizing']} lives through 2008 onward, with a "
             f"{-100 * alive[0]['max_drawdown']:.0f}% drawdown on the way"
-            + (f"; {' and '.join(busted)} are wiped out" if busted else "")
-            + ("." if vs_alive else ", as is every fraction of the variance swap's.")
+            + (f"; {' and '.join(busted)} are wiped out." if busted else ".")
+            + single
         )
     else:
         survival = (
             "Fitted on 1993–2007 alone, every fraction down to a quarter Kelly is still wiped out after 2008, "
-            "for the straddle as for the variance swap."
+            "for the straddle as for the variance swap." + single
         )
     if w0["eff_vol"] < w0["realized"]:
         why = f"because the big days came after the index had left the strike (gamma-weighted vol {n(w0['eff_vol'])})"
@@ -334,22 +519,19 @@ def straddle_section(sd: dict) -> list[str]:
     worse = ""
     if sw and sw["straddle"] < 0:
         worse = (
-            f" The straddle is not always the safer side: from {sw['date']} the big days came while its gamma was "
-            f"high (gamma-weighted vol {n(sw['eff_vol'])} against {n(sw['realized'])} realized), and it lost "
-            f"{n(-sw['straddle'])} to the variance swap's {n(-sw['var_swap'])}."
+            f" The straddle is not always the safer side. Of the closes on which the swap went on to lose money, the "
+            f"straddle lost more on {n(100 * sd['share_straddle_worse_in_losses'])}%. The worst was {sw['date']}, when "
+            f"the index stayed near enough to the strike to keep {sw['exposure']:.2f} times the average gamma: it lost "
+            f"{n(-sw['straddle'])} against the swap's {n(-sw['var_swap'])}."
         )
     sim = sd["sim_daily_attribution_r2"]
     attribution = (
         f"On these real paths the gamma–theta attribution explains {n(100 * sd['attribution_r2'])}% of the "
-        "variance of the straddle's monthly PnL"
-        + (
-            f", against {n(100 * sim)}% for the same daily hedge on the lognormal paths of report 04. The "
-            "gap comes from large daily moves, which real prices have far more of."
-            if sim is not None
-            else "."
-        )
+        "variance of the straddle's PnL"
+        + (f", against {n(100 * sim)}% for the same daily hedge on the lognormal paths of report 04." if sim else ".")
     )
     below = next((s for s in sd["shifts"] if s["sharpe_ann"] < vs["sharpe_ann"]), None)
+    above = [s for s in sd["shifts"] if s["sharpe_ann"] >= vs["sharpe_ann"]][-1]
     price = (
         "The catch is the price. VIX averages the whole smile, including the expensive downside puts, so an "
         "at-the-money straddle trades below it"
@@ -361,24 +543,31 @@ def straddle_section(sd: dict) -> list[str]:
         )
         + " Pricing the straddle below VIX leaves its tail about where it was and takes the premium away:"
     )
+    between = gap and below and -above["shift"] <= gap["gap"] <= -below["shift"]
     after = (
-        f"By a {-below['shift']:g}-point discount its Sharpe ({n(below['sharpe_ann'])}) is below the variance "
-        f"swap's ({n(vs['sharpe_ann'])}) over the same months. What the straddle buys is a milder worst month, not "
-        "a bigger premium."
+        f"At a {-above['shift']:g}-point discount the straddle still has the higher Sharpe ({n(above['sharpe_ann'])} "
+        f"against the variance swap's {n(vs['sharpe_ann'])}; on {above['calendars_below_swap']} of the {S.H} single "
+        f"calendars it has the lower one). At {-below['shift']:g} points it does not ({n(below['sharpe_ann'])})."
+        + (
+            " The one day of prices I have falls between the two, so I cannot say which side real prices are on."
+            if between
+            else ""
+        )
+        + " What the straddle clearly buys is a milder worst month, not a bigger premium."
         if below
         else "Even at the largest discount tried its Sharpe stays above the variance swap's over the same months."
     )
+    ratio = sd["worst_ratio_calendars"]
     return [
         "## Collecting the premium with options instead",
         "",
         (
             "Variance swaps trade over the counter between institutions. Most traders collect the premium by selling "
-            f"listed options and delta-hedging them, so the same {sd['rolls']} months ({sd['period'][0][:4]}–"
-            f"{sd['period'][1][:4]}) were also run through a short at-the-money straddle. It is priced at the same "
-            "implied vol (VIX), hedged at every "
-            "close with Black–Scholes deltas at that vol, and charged the same 0.5 vol point cost plus 1 bp per unit of "
-            f"index traded for the hedge ({n(sd['mean_hedge_cost'])} vol points a month on average). Dividing by the "
-            "straddle's vega at the roll puts both in PnL per $1 of vega."
+            f"listed options and delta-hedging them, so a short at-the-money straddle was also sold at each of the "
+            f"{sd['closes']:,} closes of {sd['period'][0][:4]}–{sd['period'][1][:4]}. It is priced at the same implied "
+            "vol (VIX), hedged at every close with Black–Scholes deltas at that vol, and charged the same 0.5 vol point "
+            f"cost plus 1 bp per unit of index traded for the hedge ({n(sd['mean_hedge_cost'])} vol points a month on "
+            "average). Dividing by the straddle's vega when it is sold puts both in PnL per $1 of vega."
         ),
         "",
         "A hedged option is still a bet on realized variance, but each day counts in proportion to the option's "
@@ -400,21 +589,23 @@ def straddle_section(sd: dict) -> list[str]:
         ),
         "",
         (
-            "PnL is per $1 of vega a month. Kelly (exact), ruin and mu/sigma^2 are dollars of vega per $100 of capital; "
-            "ruin is the size at which the worst month takes the whole account."
+            "PnL is per $1 of vega a month, by calendar month. Kelly (exact), ruin and mu/sigma^2 are dollars of vega per "
+            "$100 of capital; ruin is the size at which the worst month takes the whole account. On single calendars the "
+            f"straddle's worst month is {n(100 * ratio['lo'])}% to {n(100 * ratio['hi'])}% of the variance swap's "
+            f"(median {n(100 * ratio['median'])}%)."
         ),
         "",
-        mp.picture("h_straddle", "Monthly PnL of the delta-hedged straddle against the variance swap"),
+        mp.picture("h_straddle", "Monthly PnL of the delta-hedged straddles against the variance swaps"),
         "",
         (
-            f"The two move together (correlation {n(sd['corr'])}) until the index runs. The five worst months for the "
-            "variance swap:"
+            f"The two move together (correlation {n(sd['corr'])}) until the index runs. The five worst closes to have sold "
+            "a variance swap, leaving out any whose month overlaps a worse one:"
         ),
         "",
         R.table(
             [
                 {
-                    "roll date": w["date"],
+                    "sold on": w["date"],
                     "VIX": w["vix"],
                     "realized vol": w["realized"],
                     "gamma-weighted vol": w["eff_vol"],
@@ -441,7 +632,7 @@ def straddle_section(sd: dict) -> list[str]:
         ),
         "",
         (
-            f"In the month from {w0['date']}, VIX was {n(w0['vix'])} and the index then realized {n(w0['realized'])}. The "
+            f"On {w0['date']}, VIX was {n(w0['vix'])} and the index then realized {n(w0['realized'])}. The "
             f"variance swap lost {n(-w0['var_swap'])} and the straddle {n(-w0['straddle'])}, {why}.{worse}"
         ),
         "",
@@ -470,16 +661,39 @@ def straddle_section(sd: dict) -> list[str]:
     ]
 
 
+COUNT = ("none", "one", "two", "three", "four", "five")
+
+
+def timing_verdict(a: dict) -> str:
+    """One sentence on whether any timing rule beats always selling, from the paired intervals."""
+    n = R.num
+    timed = [r for r in a["rules"] if r["gain"]]
+    clear = [r for r in timed if r["gain"]["lo"] > 0]
+    best = max(timed, key=lambda r: r["sharpe_ann"])
+    g = best["gain"]
+    head = (
+        f"None of the {COUNT[len(timed)]} timing rules is shown to help"
+        if not clear
+        else f"Of the {COUNT[len(timed)]} timing rules, {COUNT[len(clear)]} beat always selling"
+    )
+    return (
+        f"{head}: the best one, *{best['rule']}*, has a Sharpe of {n(best['sharpe_ann'])}, and the 95% interval for its "
+        f"gain over always selling runs from {n(g['lo'])} to {n(g['hi'])}"
+    )
+
+
 def write(a: dict) -> str:
     n, P = R.num, R.prob
     rules = {r["rule"]: r for r in a["rules"]}
-    al, best = rules["always"], rules[a["best_rule"]]
+    al = rules["always"]
     kf, kp = a["kelly_full"], a["kelly_pre2008"]
-    dsr = a["dsr"]
+    dsr, one, cov = a["dsr"], a["one_calendar"], a["coverage"]
     sd = a["straddle"]
     vs, st = sd["instruments"]["var_swap"], sd["instruments"]["straddle"]
-    shift2 = next(s for s in sd["shifts"] if s["shift"] == -2.0)
     below = next((s for s in sd["shifts"] if s["sharpe_ann"] < vs["sharpe_ann"]), None)
+    rng, swc = one["first_best_range"], vs["calendars"]
+    timed_oct = min(a["worst_months"], key=lambda w: w["contango"])
+    counts = [f"*{k}* on {v}" for k, v in one["best_rule_counts"].items()]
     lines = [
         "# 06 · The volatility risk premium: when does selling S&P volatility pay?",
         "",
@@ -497,26 +711,24 @@ def write(a: dict) -> str:
         f"**Answer.** From {a['period'][0][:4]} to {a['period'][1][:4]}, VIX exceeded the volatility the S&P then "
         f"realized over the next 21 trading days {n(100 * a['share_implied_above'])}% of the time, by "
         f"{n(a['mean_premium_vol'])} vol points on average (median {n(a['median_premium_vol'])}). Selling one month "
-        f"of variance every month since {COMMON[:4]} earned an annualized Sharpe of {n(al['sharpe_ann'])} with a "
+        f"of variance over and over since {COMMON[:4]} earned an annualized Sharpe of {n(al['sharpe_ann'])} with a "
         f"skew of {n(al['skew'])}: its worst month ({al['worst_date']}) lost {n(-al['worst_pnl'])} per $1 of vega, "
-        f"against an average gain of {n(al['mean_pnl'])}. The best of {len(a['rules'])} timing rules, "
-        f"*{a['best_rule']}*, raises the Sharpe to {n(best['sharpe_ann'])} (95% CI {n(best['sharpe_lo'])} to "
-        f"{n(best['sharpe_hi'])}) and cuts the maximum drawdown from {n(-al['max_drawdown'])} to "
-        f"{n(-best['max_drawdown'])}"
+        f"against an average gain of {n(al['mean_pnl'])}. {timing_verdict(a)}; its Deflated Sharpe over the "
+        f"{COUNT[len(a['rules'])]} rules tried is {P(dsr['dsr'])}. These figures sell 1/21 of the position at every "
+        f"close. On a single monthly calendar the answer depends on the day it starts: *{one['first_best']}* scores "
+        f"anywhere from {rng['lo']:.2f} to {rng['hi']:.2f} over the {S.H} possible days. Sizing matters more than "
+        f"timing: the textbook Kelly fraction mu/sigma^2 asks for {n(kf['v_continuous'] / kf['v_star'])}x the "
+        f"growth-optimal size on these fat-tailed outcomes, {n(kf['v_continuous'] / kf['v_max'])}x the size at which "
+        "the worst month wipes out the account. Collected with delta-hedged straddles instead, the worst month of "
+        f"{sd['period'][0][:4]}–{sd['period'][1][:4]} loses {n(-st['worst_pnl'])} rather than {n(-vs['worst_pnl'])} per "
+        "$1 of vega, because a straddle's exposure fades once the index leaves the strike. But at-the-money options "
+        "trade below VIX"
         + (
-            f", and it survives the deflation for the {len(a['rules'])} rules tried (Deflated Sharpe {P(dsr['dsr'])})."
-            if dsr["dsr"] >= 0.95
-            else f", but its Deflated Sharpe over the {len(a['rules'])} rules tried is {P(dsr['dsr'])}."
-        )
-        + f" Sizing matters more than timing: the textbook Kelly fraction mu/sigma^2 asks for "
-        f"{n(kf['v_continuous'] / kf['v_star'])}x the growth-optimal size on these fat-tailed outcomes, "
-        f"{n(kf['v_continuous'] / kf['v_max'])}x the size at which the worst month wipes out the account. "
-        f"Collected with a delta-hedged straddle instead, the worst month of {sd['period'][0][:4]}–"
-        f"{sd['period'][1][:4]} loses {n(-st['worst_pnl'])} rather than {n(-vs['worst_pnl'])} per $1 of vega, because "
-        "the straddle's exposure fades once the index leaves the strike. But at-the-money options trade below VIX, "
-        f"and at a 2-point discount the straddle's Sharpe ({n(shift2['sharpe_ann'])}) is "
-        f"{'below' if shift2['sharpe_ann'] < vs['sharpe_ann'] else 'still above'} the variance swap's over the same "
-        f"months ({n(vs['sharpe_ann'])}).",
+            f", and at a {-below['shift']:g}-point discount the straddle's Sharpe ({n(below['sharpe_ann'])}) is below the "
+            f"variance swap's over the same months ({n(vs['sharpe_ann'])})."
+            if below
+            else ", which takes part of the premium away."
+        ),
         "",
         "## Data and method",
         "",
@@ -532,16 +744,22 @@ def write(a: dict) -> str:
                     "21 trading days."
                 ),
                 (
-                    "The strategy sells one month of variance every 21 trading days. Per $1 of vega notional, a short "
+                    "The strategy sells one month (21 trading days) of variance. Per $1 of vega notional, a short "
                     "variance swap struck at K that realizes R pays (K^2 - R^2) / (2K): at most K/2, unbounded below. A "
                     "cost of 0.5 vol points is charged on every trade (varied below)."
                 ),
                 (
-                    "Timing rules use only what is known at the roll: the VIX/VIX3M term structure (sell only in "
+                    "It is a ladder: 1/21 of the position is sold at every close, so a full position is always on and no "
+                    "start day has to be chosen. PnL is booked day by day as the squared returns come in and added up by "
+                    "calendar month. What a single monthly calendar would have said is shown separately."
+                ),
+                (
+                    "Timing rules use only what is known at the close: the VIX/VIX3M term structure (sell only in "
                     "contango), and a HAR forecast of realized variance (Corsi 2009), refitted every month on samples whose "
                     "21-day window had already ended."
                 ),
-                f"Every rule is compared over the same {al['rolls']} monthly rolls from {COMMON[:7]}.",
+                f"Every rule is compared over the same {a['closes']:,} closes ({al['months']} calendar months) from "
+                f"{COMMON[:7]}.",
             ]
         ),
         "",
@@ -553,9 +771,14 @@ def write(a: dict) -> str:
             [
                 {
                     "rule": r["rule"],
-                    "traded": f"{r['traded']}/{r['rolls']}",
+                    "closes sold": f"{100 * r['share_traded']:.0f}%",
                     "Sharpe": r["sharpe_ann"],
                     "95% CI": f"{n(r['sharpe_lo'])} to {n(r['sharpe_hi'])}",
+                    "gain over always": (
+                        f"{r['gain']['point']:+.2f} ({r['gain']['lo']:+.2f} to {r['gain']['hi']:+.2f})"
+                        if r["gain"]
+                        else ""
+                    ),
                     "skew": r["skew"],
                     "worst month": r["worst_pnl"],
                     "max drawdown": r["max_drawdown"],
@@ -572,29 +795,28 @@ def write(a: dict) -> str:
             },
         ),
         "",
-        "PnL is per $1 of vega sold each month; annualized Sharpe uses 12 rolls a year.",
+        (
+            "PnL is per $1 of vega held, by calendar month; annualized Sharpe uses 12 months a year. The gain is the "
+            "difference in Sharpe from always selling, with a 95% interval that resamples the same months for both."
+        ),
         "",
-        mp.picture("h_cumulative", "Cumulative PnL of the timing rules"),
+        mp.picture("h_cumulative", "Cumulative PnL of three of the rules"),
         "",
         mp.picture("h_pnl_hist", "Distribution of monthly PnL"),
         "",
-        (
-            "**The months that hurt.** The five worst months for the always-sell rule, and whether the best rule was "
-            "in the market:"
-        ),
+        "**The months that hurt.** The five worst months for the always-sell rule, next to two of the timing rules:",
         "",
         R.table(
             [
                 {
-                    "roll date": w["date"],
-                    "VIX at roll": w["vix"],
+                    "month": w["month"],
+                    "VIX before it": w["vix"],
                     "realized vol": w["realized"],
-                    "PnL": w["pnl"],
-                    f"{a['best_rule']} traded": "yes" if w["traded_by_best"] else "no",
+                    **{k: w[k] for k in a["shown"]},
                 }
                 for w in a["worst_months"]
             ],
-            formats={"VIX at roll": "{:.1f}", "realized vol": "{:.1f}", "PnL": "{:.1f}"},
+            formats={"VIX before it": "{:.1f}", "realized vol": "{:.1f}", **{k: "{:.1f}" for k in a["shown"]}},
         ),
         "",
         "**Costs.** Annualized Sharpe by trading cost (vol points of strike per trade):",
@@ -605,19 +827,74 @@ def write(a: dict) -> str:
             headers={"cost_vol": "cost"},
         ),
         "",
-        "**Selection.** " + f"Five rules were tried; the best one's Sharpe is deflated against the best of five "
-        f"tries by luck (SR* = {n(dsr['sr_star'] * np.sqrt(S.ROLLS_PER_YEAR))} annualized). Deflated Sharpe "
-        f"{P(dsr['dsr'])}, from {dsr['T']} monthly observations with skew {n(dsr['skew'])} and kurtosis "
-        f"{n(dsr['kurt'])}: the negative skew is part of why the deflation is severe.",
+        f"**Selection.** {COUNT[len(a['rules'])].capitalize()} rules were tried; the best one's Sharpe is deflated "
+        f"against the best of {COUNT[len(a['rules'])]} tries by luck (SR* = "
+        f"{n(dsr['sr_star'] * np.sqrt(S.ROLLS_PER_YEAR))} annualized). Deflated Sharpe {P(dsr['dsr'])}, from {dsr['T']} "
+        f"months with skew {n(dsr['skew'])} and kurtosis {n(dsr['kurt'])}: the negative skew is part of why the "
+        "deflation is severe.",
+        "",
+        f"**How far to trust the intervals.** A few crashes decide every number here, and resampling cannot invent a "
+        f"crash that did not happen. If these {al['months']} months were the whole truth, intervals built this way "
+        f"would cover the true gain of *{a['best_rule']}* {100 * cov['gain']:.0f}% of the time and the true Sharpe of "
+        f"always selling {100 * cov['sharpe']:.0f}%, not 95% ({cov['reps']} simulated histories). They are too narrow, "
+        "which makes the case for timing weaker, not stronger.",
+        "",
+        "## One calendar is not enough",
+        "",
+        (
+            f"A strategy that sells once a month has to start on some day, and {S.H} are possible. Nothing in the data "
+            "says which one is right, so the choice should not matter. It does:"
+        ),
+        "",
+        mp.picture("h_start_days", "Sharpe ratio of each rule for every possible start day"),
+        "",
+        R.table(
+            [
+                {
+                    "rule": r["rule"],
+                    "lowest": r["calendars"]["lo"],
+                    "median": r["calendars"]["median"],
+                    "highest": r["calendars"]["hi"],
+                    "ladder": r["sharpe_ann"],
+                    "beats always on": "" if r["rule"] == "always" else f"{r['calendars']['above_always']} of {S.H}",
+                    "worst month, lowest to highest": f"{r['calendars']['worst_pnl']['lo']:.0f} to "
+                    f"{r['calendars']['worst_pnl']['hi']:.0f}",
+                }
+                for r in a["rules"]
+            ],
+            formats={k: "{:.2f}" for k in ("lowest", "median", "highest", "ladder")},
+        ),
+        "",
+        (
+            f"Until version 1.1 this report used one calendar, the one that starts on the first day of the sample "
+            f"({one['first_day']}). On it *{one['first_best']}* had a Sharpe of {n(one['first'][one['first_best']])} and a "
+            f"Deflated Sharpe of {P(one['first_dsr'])}, and the report concluded that timing helps. That was partly luck. The "
+            f"day ranks {one['first_rank']} of {S.H} for that rule, and it "
+            + (
+                f"has the mildest worst month of all {S.H}"
+                if one["first_worst_rank"] == 1
+                else f"ranks {one['first_worst_rank']} of {S.H} for the mildest worst month"
+            )
+            + f": always selling lost {n(-one['first_worst'])}, against a median of {n(-one['worst_range']['median'])} and "
+            f"{n(-one['worst_range']['lo'])} on the unluckiest calendar, which sold on {sd['worst'][0]['date']}."
+        ),
+        "",
+        (
+            f"The winner changes too: {', '.join(counts[:-1])} and {counts[-1]} of the {S.H} calendars. Its Deflated "
+            f"Sharpe clears 0.95 on {one['dsr_above_95']} of them. The deflation did what it was asked: it was told about "
+            f"{COUNT[len(a['rules'])]} rules, and nobody told it about the calendar. A choice that is not written down as "
+            "a trial cannot be corrected for."
+        ),
         "",
         "## Sizing: Kelly with a fat left tail",
         "",
         (
-            f"On {a['long_period'][0][:4]}–{a['long_period'][1][:4]} monthly outcomes of the always-sell rule, the growth-optimal "
-            f"size is {n(100 * kf['v_star'])} dollars of vega per $100 of capital, computed exactly by maximizing the "
-            f"mean log growth. The worst month caps any survivable size at {n(100 * kf['v_max'])}. The familiar "
-            f"formula mu/sigma^2, which assumes small, roughly normal outcomes, says {n(100 * kf['v_continuous'])}: "
-            "far past the point of ruin."
+            f"On the {a['long_period'][0][:4]}–{a['long_period'][1][:4]} monthly outcomes of the always-sell rule, the "
+            f"growth-optimal size is {n(100 * kf['v_star'])} dollars of vega per $100 of capital, computed exactly by "
+            f"maximizing the mean log growth. The worst month caps any survivable size at {n(100 * kf['v_max'])}. The "
+            f"familiar formula mu/sigma^2, which assumes small, roughly normal outcomes, says "
+            f"{n(100 * kf['v_continuous'])}: far past the point of ruin. That holds for every single calendar as well, at "
+            f"{n(swc['continuous_over_ruin']['lo'])}x to {n(swc['continuous_over_ruin']['hi'])}x the size that ruins it."
         ),
         "",
         f"Estimation risk makes it worse. Fitted on 1993–2007 alone, full Kelly is {n(100 * kp['v_star'])} per $100: "
@@ -629,7 +906,10 @@ def write(a: dict) -> str:
         )
         + f"The worst month after 2007 ({a['post2008_worst']['date']}) lost {n(-a['post2008_worst']['pnl'])} per $1 of "
         f"vega, so only sizes below {n(a['survivable_vega_per_100'])} per $100, "
-        f"{n(100 * a['survivable_share_of_pre2008_kelly'])}% of the pre-2008 Kelly size, would have survived it.",
+        f"{n(100 * a['survivable_share_of_pre2008_kelly'])}% of the pre-2008 Kelly size, would have survived it. On "
+        f"single calendars, full Kelly is wiped out on {swc['busted']['full Kelly']} of {S.H}, half on "
+        f"{swc['busted']['half Kelly']} and a quarter on {swc['busted']['quarter Kelly']}; the luckiest quarter still "
+        f"loses {-100 * swc['best_quarter_drawdown']:.0f}% at its worst point.",
         "",
         R.table(
             [
@@ -656,9 +936,13 @@ def write(a: dict) -> str:
                     "paid for carrying a crash, and the crashes are the whole story of the risk."
                 ),
                 (
-                    "Timing helps mainly by being out of the market when the term structure inverts, which is exactly when "
-                    "the next month is most dangerous; it does not remove the left tail (the worst months still arrive "
-                    "from calm starts)."
+                    f"{timing_verdict(a).split(':')[0]}. Staying out when the term structure inverts avoids most of a "
+                    "crash that is already under way, but crashes also start from calm markets: the contango rule lost "
+                    f"{n(-timed_oct['contango'])} in {timed_oct['month']}."
+                ),
+                (
+                    "The first day of a monthly calendar is a trial like any other. Selling a little at every close removes "
+                    "it. A strategy that cannot be spread out should be reported for every start day, not one."
                 ),
                 (
                     "Kelly sizing on a payoff like this has to use the actual distribution, not mean and variance, and it "
@@ -685,8 +969,17 @@ def write(a: dict) -> str:
                     "skew adjustment and a dealer margin, which the cost line only approximates."
                 ),
                 (
+                    "Open swaps are not marked to market: each day books that day's share of the premium and its squared "
+                    "return. In a crash the mark on the remaining days falls at once, so a real account could be wiped out "
+                    "earlier than shown here."
+                ),
+                (
                     "Realized variance uses daily closes (no intraday data), and index dividends are ignored (they barely "
                     "move variance)."
+                ),
+                (
+                    "VIX closes at 16:15 and the S&P 500 at 16:00, New York time. A sale that reads the VIX close and is booked "
+                    "at the index close uses up to 15 minutes that were still to come."
                 ),
                 (
                     "Trading this means SPX options or VIX futures, with their own margin, liquidity and roll costs; the "
@@ -714,21 +1007,21 @@ def write(a: dict) -> str:
     return "\n".join(lines)
 
 
-def monthly_pnl(res: pd.DataFrame) -> dict:
-    """The variance-swap PnL of every monthly roll: the site's sizing lab replays it in the
+def monthly_pnl(months: pd.Series) -> dict:
+    """The variance-swap PnL of every calendar month: the site's sizing lab replays it in the
     browser, so the page can be rebuilt from the results without the raw index data."""
-    return {"dates": [str(d.date()) for d in res.index], "var_swap": res["var_swap"].to_numpy()}
+    return {"dates": [str(t.end_time.date()) for t in months.index], "var_swap": months.to_numpy()}
 
 
 def main() -> None:
     if not data.available():
         raise SystemExit("index data missing: run `python -m markout.vol.data` first")
     fr = vrp.frame(data.load())
-    a, runs, long_res = analyse(fr)
-    a["straddle"], sres = straddle_analysis(fr)
-    figures(fr, a, runs, long_res, sres)
+    a, months, by_day, long_months = analyse(fr)
+    a["straddle"], both = straddle_analysis(fr)
+    figures(fr, a, months, by_day, long_months, both)
     results.save("vol_premium", a)
-    results.save("vol_monthly", monthly_pnl(sres))
+    results.save("vol_monthly", monthly_pnl(long_months))
     R.write("06_vol_premium", write(a))
     print("wrote reports/06_vol_premium.md")
 

@@ -4,15 +4,16 @@
 
 **Question.** Options on the S&P 500 are usually priced for more movement than actually follows. How large is that premium, how often does collecting it go badly wrong, and does timing or sizing make it safe enough to trade?
 
-**Answer.** From 1990 to 2026, VIX exceeded the volatility the S&P then realized over the next 21 trading days 85.9% of the time, by 4.10 vol points on average (median 4.71). Selling one month of variance every month since 2006 earned an annualized Sharpe of 0.551 with a skew of -4.36: its worst month (2008-10-01) lost 66.6 per $1 of vega, against an average gain of 1.56. The best of 5 timing rules, *har + contango*, raises the Sharpe to 1.07 (95% CI 0.408 to 2.30) and cuts the maximum drawdown from 136 to 60.9, and it survives the deflation for the 5 rules tried (Deflated Sharpe 0.965). Sizing matters more than timing: the textbook Kelly fraction mu/sigma^2 asks for 2.96x the growth-optimal size on these fat-tailed outcomes, 2.55x the size at which the worst month wipes out the account. Collected with a delta-hedged straddle instead, the worst month of 1993–2026 loses 41.1 rather than 78.9 per $1 of vega, because the straddle's exposure fades once the index leaves the strike. But at-the-money options trade below VIX, and at a 2-point discount the straddle's Sharpe (0.752) is below the variance swap's over the same months (0.898).
+**Answer.** From 1990 to 2026, VIX exceeded the volatility the S&P then realized over the next 21 trading days 85.9% of the time, by 4.10 vol points on average (median 4.71). Selling one month of variance over and over since 2006 earned an annualized Sharpe of 0.364 with a skew of -8.72: its worst month (2020-03) lost 150 per $1 of vega, against an average gain of 1.29. None of the four timing rules is shown to help: the best one, *har (premium > 25%)*, has a Sharpe of 0.778, and the 95% interval for its gain over always selling runs from -0.227 to 0.775; its Deflated Sharpe over the five rules tried is 0.927. These figures sell 1/21 of the position at every close. On a single monthly calendar the answer depends on the day it starts: *har + contango* scores anywhere from 0.02 to 1.56 over the 21 possible days. Sizing matters more than timing: the textbook Kelly fraction mu/sigma^2 asks for 3.75x the growth-optimal size on these fat-tailed outcomes, 3.08x the size at which the worst month wipes out the account. Collected with delta-hedged straddles instead, the worst month of 1993–2026 loses 33.4 rather than 150 per $1 of vega, because a straddle's exposure fades once the index leaves the strike. But at-the-money options trade below VIX, and at a 3-point discount the straddle's Sharpe (0.246) is below the variance swap's over the same months (0.699).
 
 ## Data and method
 
 - Daily closes of the S&P 500 index, VIX (implied volatility of 30-day S&P options, from 1990) and VIX3M (93-day, from July 2006), from Yahoo Finance.
 - Implied variance is VIX squared: VIX is built by replicating a 30-day variance swap, so VIX^2 is that swap's fair strike. Realized variance is the annualized sum of squared daily log returns over the next 21 trading days.
-- The strategy sells one month of variance every 21 trading days. Per $1 of vega notional, a short variance swap struck at K that realizes R pays (K^2 - R^2) / (2K): at most K/2, unbounded below. A cost of 0.5 vol points is charged on every trade (varied below).
-- Timing rules use only what is known at the roll: the VIX/VIX3M term structure (sell only in contango), and a HAR forecast of realized variance (Corsi 2009), refitted every month on samples whose 21-day window had already ended.
-- Every rule is compared over the same 241 monthly rolls from 2006-08.
+- The strategy sells one month (21 trading days) of variance. Per $1 of vega notional, a short variance swap struck at K that realizes R pays (K^2 - R^2) / (2K): at most K/2, unbounded below. A cost of 0.5 vol points is charged on every trade (varied below).
+- It is a ladder: 1/21 of the position is sold at every close, so a full position is always on and no start day has to be chosen. PnL is booked day by day as the squared returns come in and added up by calendar month. What a single monthly calendar would have said is shown separately.
+- Timing rules use only what is known at the close: the VIX/VIX3M term structure (sell only in contango), and a HAR forecast of realized variance (Corsi 2009), refitted every month on samples whose 21-day window had already ended.
+- Every rule is compared over the same 5,051 closes (242 calendar months) from 2006-08.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/h_vix_vs_realized_dark.png">
@@ -21,19 +22,19 @@
 
 ## Results
 
-| rule | traded | Sharpe | 95% CI | skew | worst month | max drawdown | total |
-|---|---|---|---|---|---|---|---|
-| always | 241/241 | 0.55 | 0.00841 to 1.67 | -4.36 | -66.6 | -135.5 | 375.8 |
-| contango | 219/241 | 0.90 | 0.298 to 2.29 | -5.63 | -60.4 | -60.4 | 440.6 |
-| har (premium > 0) | 185/241 | 0.73 | 0.186 to 1.74 | -4.67 | -56.6 | -58.1 | 370.1 |
-| har (premium > 25%) | 106/241 | 0.61 | 0.0898 to 1.62 | -5.11 | -56.6 | -64.4 | 254.2 |
-| har + contango | 169/241 | 1.07 | 0.408 to 2.30 | -5.61 | -56.6 | -60.9 | 410.8 |
+| rule | closes sold | Sharpe | 95% CI | gain over always | skew | worst month | max drawdown | total |
+|---|---|---|---|---|---|---|---|---|
+| always | 100% | 0.36 | -0.107 to 1.85 |  | -8.72 | -150.0 | -162.3 | 312.2 |
+| contango | 89% | 0.66 | 0.0832 to 1.93 | +0.30 (-0.10 to +0.69) | -7.15 | -86.9 | -98.3 | 355.7 |
+| har (premium > 0) | 76% | 0.37 | -0.112 to 1.84 | +0.00 (-0.14 to +0.26) | -9.25 | -129.4 | -140.6 | 264.2 |
+| har (premium > 25%) | 44% | 0.78 | 0.19 to 1.98 | +0.41 (-0.23 to +0.77) | -5.75 | -48.5 | -53.3 | 258.0 |
+| har + contango | 68% | 0.57 | 0.026 to 1.92 | +0.21 (-0.13 to +0.62) | -7.91 | -83.6 | -93.7 | 282.2 |
 
-PnL is per $1 of vega sold each month; annualized Sharpe uses 12 rolls a year.
+PnL is per $1 of vega held, by calendar month; annualized Sharpe uses 12 months a year. The gain is the difference in Sharpe from always selling, with a 95% interval that resamples the same months for both.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/h_cumulative_dark.png">
-  <img alt="Cumulative PnL of the timing rules" src="figures/h_cumulative.png" width="720">
+  <img alt="Cumulative PnL of three of the rules" src="figures/h_cumulative.png" width="720">
 </picture>
 
 <picture>
@@ -41,38 +42,61 @@ PnL is per $1 of vega sold each month; annualized Sharpe uses 12 rolls a year.
   <img alt="Distribution of monthly PnL" src="figures/h_pnl_hist.png" width="720">
 </picture>
 
-**The months that hurt.** The five worst months for the always-sell rule, and whether the best rule was in the market:
+**The months that hurt.** The five worst months for the always-sell rule, next to two of the timing rules:
 
-| roll date | VIX at roll | realized vol | PnL | har + contango traded |
-|---|---|---|---|---|
-| 2008-10-01 | 39.8 | 82.7 | -66.6 | no |
-| 2020-02-06 | 15.0 | 44.9 | -60.4 | no |
-| 2008-09-02 | 22.0 | 54.3 | -56.6 | yes |
-| 2020-03-09 | 54.5 | 91.6 | -50.2 | no |
-| 2011-08-02 | 24.8 | 47.6 | -33.8 | no |
+| month | VIX before it | realized vol | always | contango | har (premium > 25%) |
+|---|---|---|---|---|---|
+| 2020-03 | 40.1 | 92.5 | -150.0 | -86.9 | -48.5 |
+| 2008-10 | 39.4 | 79.2 | -57.5 | -2.7 | -10.9 |
+| 2008-09 | 20.6 | 54.3 | -49.6 | -33.2 | -11.6 |
+| 2011-08 | 25.2 | 46.3 | -36.8 | -26.0 | -27.3 |
+| 2025-04 | 22.3 | 47.7 | -36.7 | -27.1 | -14.3 |
 
 **Costs.** Annualized Sharpe by trading cost (vol points of strike per trade):
 
-| cost | always | contango | har + contango |
+| cost | always | contango | har (premium > 25%) |
 |---|---|---|---|
-| 0 | 0.73 | 1.12 | 1.28 |
-| 0.5 | 0.55 | 0.90 | 1.07 |
-| 1 | 0.37 | 0.67 | 0.86 |
+| 0 | 0.50 | 0.85 | 0.93 |
+| 0.5 | 0.36 | 0.66 | 0.78 |
+| 1 | 0.22 | 0.46 | 0.63 |
 
-**Selection.** Five rules were tried; the best one's Sharpe is deflated against the best of five tries by luck (SR* = 0.254 annualized). Deflated Sharpe 0.965, from 241 monthly observations with skew -5.64 and kurtosis 56.7: the negative skew is part of why the deflation is severe.
+**Selection.** Five rules were tried; the best one's Sharpe is deflated against the best of five tries by luck (SR* = 0.217 annualized). Deflated Sharpe 0.927, from 242 months with skew -5.79 and kurtosis 56.3: the negative skew is part of why the deflation is severe.
+
+**How far to trust the intervals.** A few crashes decide every number here, and resampling cannot invent a crash that did not happen. If these 242 months were the whole truth, intervals built this way would cover the true gain of *har (premium > 25%)* 91% of the time and the true Sharpe of always selling 82%, not 95% (300 simulated histories). They are too narrow, which makes the case for timing weaker, not stronger.
+
+## One calendar is not enough
+
+A strategy that sells once a month has to start on some day, and 21 are possible. Nothing in the data says which one is right, so the choice should not matter. It does:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/h_start_days_dark.png">
+  <img alt="Sharpe ratio of each rule for every possible start day" src="figures/h_start_days.png" width="720">
+</picture>
+
+| rule | lowest | median | highest | ladder | beats always on | worst month, lowest to highest |
+|---|---|---|---|---|---|---|
+| always | 0.15 | 0.45 | 0.57 | 0.36 |  | -253 to -67 |
+| contango | 0.09 | 0.90 | 1.54 | 0.66 | 16 of 21 | -253 to -31 |
+| har (premium > 0) | 0.08 | 0.43 | 0.78 | 0.37 | 6 of 21 | -253 to -57 |
+| har (premium > 25%) | -0.04 | 0.79 | 1.78 | 0.78 | 16 of 21 | -243 to -13 |
+| har + contango | 0.02 | 0.74 | 1.56 | 0.57 | 12 of 21 | -253 to -31 |
+
+Until version 1.1 this report used one calendar, the one that starts on the first day of the sample (2006-08-01). On it *har + contango* had a Sharpe of 1.07 and a Deflated Sharpe of 0.965, and the report concluded that timing helps. That was partly luck. The day ranks 5 of 21 for that rule, and it has the mildest worst month of all 21: always selling lost 66.6, against a median of 121 and 253 on the unluckiest calendar, which sold on 2020-02-14.
+
+The winner changes too: *har (premium > 25%)* on 8, *contango* on 7, *har + contango* on 3, *always* on 2 and *har (premium > 0)* on 1 of the 21 calendars. Its Deflated Sharpe clears 0.95 on 11 of them. The deflation did what it was asked: it was told about five rules, and nobody told it about the calendar. A choice that is not written down as a trial cannot be corrected for.
 
 ## Sizing: Kelly with a fat left tail
 
-On 1993–2026 monthly outcomes of the always-sell rule, the growth-optimal size is 1.09 dollars of vega per $100 of capital, computed exactly by maximizing the mean log growth. The worst month caps any survivable size at 1.27. The familiar formula mu/sigma^2, which assumes small, roughly normal outcomes, says 3.23: far past the point of ruin.
+On the 1993–2026 monthly outcomes of the always-sell rule, the growth-optimal size is 0.548 dollars of vega per $100 of capital, computed exactly by maximizing the mean log growth. The worst month caps any survivable size at 0.666. The familiar formula mu/sigma^2, which assumes small, roughly normal outcomes, says 2.05: far past the point of ruin. That holds for every single calendar as well, at 1.89x to 3.13x the size that ruins it.
 
-Estimation risk makes it worse. Fitted on 1993–2007 alone, full Kelly is 5.35 per $100: that history had no month like the ones to come. Every fraction of it down to a quarter is wiped out after 2008. The worst month after 2007 (2020-02-10) lost 78.9 per $1 of vega, so only sizes below 1.27 per $100, 23.7% of the pre-2008 Kelly size, would have survived it.
+Estimation risk makes it worse. Fitted on 1993–2007 alone, full Kelly is 5.75 per $100: that history had no month like the ones to come. Every fraction of it down to a quarter is wiped out after 2008. The worst month after 2007 (2020-03) lost 150 per $1 of vega, so only sizes below 0.666 per $100, 11.6% of the pre-2008 Kelly size, would have survived it. On single calendars, full Kelly is wiped out on 21 of 21, half on 21 and a quarter on 16; the luckiest quarter still loses 90% at its worst point.
 
 | sizing (fitted on 1993–2007) | $ vega per $100 | final wealth 2008– | max drawdown |
 |---|---|---|---|
-| continuous mu/sigma^2 | 19.76 | bust | -100% |
-| full Kelly | 5.35 | bust | -100% |
-| half Kelly | 2.67 | bust | -100% |
-| quarter Kelly | 1.34 | bust | -100% |
+| continuous mu/sigma^2 | 19.87 | bust | -100% |
+| full Kelly | 5.75 | bust | -100% |
+| half Kelly | 2.87 | bust | -100% |
+| quarter Kelly | 1.44 | bust | -100% |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/h_kelly_dark.png">
@@ -81,60 +105,63 @@ Estimation risk makes it worse. Fitted on 1993–2007 alone, full Kelly is 5.35 
 
 ## Collecting the premium with options instead
 
-Variance swaps trade over the counter between institutions. Most traders collect the premium by selling listed options and delta-hedging them, so the same 404 months (1993–2026) were also run through a short at-the-money straddle. It is priced at the same implied vol (VIX), hedged at every close with Black–Scholes deltas at that vol, and charged the same 0.5 vol point cost plus 1 bp per unit of index traded for the hedge (0.144 vol points a month on average). Dividing by the straddle's vega at the roll puts both in PnL per $1 of vega.
+Variance swaps trade over the counter between institutions. Most traders collect the premium by selling listed options and delta-hedging them, so a short at-the-money straddle was also sold at each of the 8,472 closes of 1993–2026. It is priced at the same implied vol (VIX), hedged at every close with Black–Scholes deltas at that vol, and charged the same 0.5 vol point cost plus 1 bp per unit of index traded for the hedge (0.144 vol points a month on average). Dividing by the straddle's vega when it is sold puts both in PnL per $1 of vega.
 
-A hedged option is still a bet on realized variance, but each day counts in proportion to the option's dollar gamma, which peaks near the strike and collapses once the index runs away from it; the variance swap counts every day the same. On these real paths the gamma–theta attribution explains 87.2% of the variance of the straddle's monthly PnL, against 95.7% for the same daily hedge on the lognormal paths of report 04. The gap comes from large daily moves, which real prices have far more of.
+A hedged option is still a bet on realized variance, but each day counts in proportion to the option's dollar gamma, which peaks near the strike and collapses once the index runs away from it; the variance swap counts every day the same. On these real paths the gamma–theta attribution explains 94.9% of the variance of the straddle's PnL, against 95.7% for the same daily hedge on the lognormal paths of report 04.
 
 | instrument | Sharpe | skew | worst month | worst 5% (mean) | max drawdown | Kelly | ruin at | mu/sigma^2 |
 |---|---|---|---|---|---|---|---|---|
-| short variance swap | 0.90 | -5.39 | -78.9 | -23.9 | -131.4 | 1.09 | 1.27 | 3.23 |
-| short straddle, delta-hedged | 1.97 | -2.02 | -41.1 | -12.1 | -80.6 | 2.33 | 2.43 | 9.93 |
+| short variance swaps | 0.70 | -10.40 | -150.0 | -24.9 | -162.3 | 0.55 | 0.67 | 2.05 |
+| short straddles, delta-hedged | 2.54 | -1.75 | -33.4 | -8.7 | -47.8 | 2.90 | 2.99 | 16.13 |
 
-PnL is per $1 of vega a month. Kelly (exact), ruin and mu/sigma^2 are dollars of vega per $100 of capital; ruin is the size at which the worst month takes the whole account.
+PnL is per $1 of vega a month, by calendar month. Kelly (exact), ruin and mu/sigma^2 are dollars of vega per $100 of capital; ruin is the size at which the worst month takes the whole account. On single calendars the straddle's worst month is 12.9% to 61.1% of the variance swap's (median 21.8%).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/h_straddle_dark.png">
-  <img alt="Monthly PnL of the delta-hedged straddle against the variance swap" src="figures/h_straddle.png" width="720">
+  <img alt="Monthly PnL of the delta-hedged straddles against the variance swaps" src="figures/h_straddle.png" width="720">
 </picture>
 
-The two move together (correlation 0.767) until the index runs. The five worst months for the variance swap:
+The two move together (correlation 0.713) until the index runs. The five worst closes to have sold a variance swap, leaving out any whose month overlaps a worse one:
 
-| roll date | VIX | realized vol | gamma-weighted vol | gamma exposure | variance swap | straddle |
+| sold on | VIX | realized vol | gamma-weighted vol | gamma exposure | variance swap | straddle |
 |---|---|---|---|---|---|---|
-| 2020-02-10 | 15.0 | 50.9 | 23.7 | 0.52 | -78.9 | -5.1 |
-| 2008-09-04 | 24.0 | 55.4 | 58.5 | 0.94 | -52.2 | -41.1 |
-| 2008-10-03 | 45.1 | 81.5 | 84.0 | 0.36 | -51.6 | -20.9 |
-| 2020-03-11 | 53.9 | 89.2 | 75.3 | 1.22 | -47.4 | -33.0 |
-| 2025-03-17 | 20.5 | 45.9 | 34.6 | 0.80 | -41.6 | -11.8 |
+| 2020-02-14 | 13.7 | 84.2 | 28.5 | 0.28 | -252.7 | -5.6 |
+| 2008-09-12 | 25.7 | 75.3 | 65.5 | 0.53 | -98.2 | -32.3 |
+| 2025-03-25 | 17.1 | 48.3 | 38.9 | 0.36 | -59.8 | -10.2 |
+| 2011-07-22 | 17.5 | 45.9 | 25.6 | 0.32 | -51.7 | -2.6 |
+| 2008-11-04 | 47.7 | 74.8 | 70.0 | 0.41 | -35.3 | -10.7 |
 
 Gamma-weighted vol weights each day's move by the straddle's dollar gamma that day. Gamma exposure is the month's total dollar gamma relative to the average for a path that moves at the implied vol: about 2 if the index sat on the strike all month, below 1 if it spent more of the month far from the strike.
 
-In the month from 2020-02-10, VIX was 15.0 and the index then realized 50.9. The variance swap lost 78.9 and the straddle 5.09, because the big days came after the index had left the strike (gamma-weighted vol 23.7). The straddle is not always the safer side: from 2018-01-08 the big days came while its gamma was high (gamma-weighted vol 28.6 against 19.4 realized), and it lost 20.4 to the variance swap's 15.5.
+On 2020-02-14, VIX was 13.7 and the index then realized 84.2. The variance swap lost 253 and the straddle 5.57, because the big days came after the index had left the strike (gamma-weighted vol 28.5). The straddle is not always the safer side. Of the closes on which the swap went on to lose money, the straddle lost more on 33.3%. The worst was 2008-10-07, when the index stayed near enough to the strike to keep 1.35 times the average gamma: it lost 37.8 against the swap's 35.0.
 
-The milder tail raises the growth-optimal size 2.14x, to 2.33 dollars of vega per $100 against 1.09. Fitted on 1993–2007 alone, the straddle's quarter Kelly lives through 2008 onward, with a 91% drawdown on the way; full Kelly and half Kelly are wiped out, as is every fraction of the variance swap's.
+The milder tail raises the growth-optimal size 5.30x, to 2.90 dollars of vega per $100 against 0.548. Fitted on 1993–2007 alone, the straddle's quarter Kelly lives through 2008 onward, with a 97% drawdown on the way; full Kelly and half Kelly are wiped out. On the 21 single calendars, half Kelly is wiped out on 16 and a quarter on 2.
 
 The catch is the price. VIX averages the whole smile, including the expensive downside puts, so an at-the-money straddle trades below it: on the SPY chain saved for report 04 (2026-09-29), 31-day at-the-money implied vol was 13.4% against a VIX close of 16.0, 2.62 points lower. Pricing the straddle below VIX leaves its tail about where it was and takes the premium away:
 
 | priced at | Sharpe | mean PnL | worst month | Kelly |
 |---|---|---|---|---|
-| VIX | 1.97 | 3.27 | -41.1 | 2.33 |
-| VIX -1 | 1.37 | 2.25 | -42.4 | 2.18 |
-| VIX -2 | 0.75 | 1.23 | -43.8 | 1.89 |
-| VIX -3 | 0.13 | 0.21 | -45.2 | 0.60 |
+| VIX | 2.54 | 3.33 | -33.4 | 2.90 |
+| VIX -1 | 1.79 | 2.33 | -34.4 | 2.77 |
+| VIX -2 | 1.02 | 1.32 | -35.5 | 2.55 |
+| VIX -3 | 0.25 | 0.32 | -36.6 | 1.34 |
 
-By a 2-point discount its Sharpe (0.752) is below the variance swap's (0.898) over the same months. What the straddle buys is a milder worst month, not a bigger premium.
+At a 2-point discount the straddle still has the higher Sharpe (1.02 against the variance swap's 0.699; on 5 of the 21 single calendars it has the lower one). At 3 points it does not (0.246). The one day of prices I have falls between the two, so I cannot say which side real prices are on. What the straddle clearly buys is a milder worst month, not a bigger premium.
 
 ## What this says
 
 - The premium is persistent and large, which is why selling index options is a real business. It is paid for carrying a crash, and the crashes are the whole story of the risk.
-- Timing helps mainly by being out of the market when the term structure inverts, which is exactly when the next month is most dangerous; it does not remove the left tail (the worst months still arrive from calm starts).
+- None of the four timing rules is shown to help. Staying out when the term structure inverts avoids most of a crash that is already under way, but crashes also start from calm markets: the contango rule lost 86.9 in 2020-03.
+- The first day of a monthly calendar is a trial like any other. Selling a little at every close removes it. A strategy that cannot be spread out should be reported for every start day, not one.
 - Kelly sizing on a payoff like this has to use the actual distribution, not mean and variance, and it still depends on the worst month you have seen. Fractional Kelly is the price of not knowing the tail.
-- The instrument shapes the tail. A delta-hedged straddle's exposure fades as the index runs away from the strike, which cuts the worst month to 52.0% of the variance swap's and raises the size Kelly allows 2.14x. But at-the-money options trade below VIX, and a 2-point discount uses up the straddle's Sharpe advantage.
+- The instrument shapes the tail. A delta-hedged straddle's exposure fades as the index runs away from the strike, which cuts the worst month to 22.2% of the variance swap's and raises the size Kelly allows 5.30x. But at-the-money options trade below VIX, and a 3-point discount uses up the straddle's Sharpe advantage.
 
 ## Limitations
 
 - VIX^2 is close to, not equal to, a tradable variance-swap strike: real strikes include a convexity and skew adjustment and a dealer margin, which the cost line only approximates.
+- Open swaps are not marked to market: each day books that day's share of the premium and its squared return. In a crash the mark on the remaining days falls at once, so a real account could be wiped out earlier than shown here.
 - Realized variance uses daily closes (no intraday data), and index dividends are ignored (they barely move variance).
+- VIX closes at 16:15 and the S&P 500 at 16:00, New York time. A sale that reads the VIX close and is booked at the index close uses up to 15 minutes that were still to come.
 - Trading this means SPX options or VIX futures, with their own margin, liquidity and roll costs; the study measures the premium, not an executable strategy.
 - Five rules were tried on the same history; the Deflated Sharpe above accounts for that, not for the wider literature this design draws on.
 - The straddle is priced at VIX (or a fixed discount to it) and hedged once a day at the close with Black–Scholes deltas, with r = q = 0. A real book would hedge futures during the day, and option spreads widen in exactly the months that hurt.

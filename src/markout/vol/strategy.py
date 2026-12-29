@@ -1,4 +1,4 @@
-"""A stylized short-variance strategy: every 21 trading days, sell one month of variance.
+"""A stylized short-variance strategy: sell one month (21 trading days) of S&P 500 variance, over and over.
 
 Per $1 of vega notional, a short variance swap struck at K (vol points) that realizes R
 pays
@@ -7,7 +7,11 @@ which is zero when R = K, at most K/2 when nothing moves, and unbounded below: s
 variance is selling insurance. K is VIX at the roll (VIX^2 is the 30-day variance-swap
 rate it replicates) and R is the S&P 500's realized vol over the next 21 trading days.
 
-Timing rules, all using only what is known at the roll:
+Selling once a month means choosing which of 21 trading days the calendar starts on, and the
+result depends on that choice (report 06). `ladder` removes it: 1/21 of the position is sold
+at every close, so every start day is in it with the same weight. `run` is one calendar.
+
+Timing rules, all using only what is known at the close when the swap is sold:
 - always:    sell every month (the baseline);
 - contango:  sell only when VIX < VIX3M (an upward-sloping term structure; inversion
              signals stress);
@@ -61,38 +65,71 @@ def short_var_pnl(k_vol: np.ndarray, r_vol: np.ndarray, cost_vol: float = 0.0) -
     return (k_vol**2 - r_vol**2) / (2 * k_vol) - cost_vol
 
 
-def rolls(fr: pd.DataFrame, start: str, end: str | None = None) -> pd.DataFrame:
-    """Non-overlapping roll dates every H trading days with a complete forward window."""
+def rolls(fr: pd.DataFrame, start: str, end: str | None = None, offset: int = 0) -> pd.DataFrame:
+    """Non-overlapping roll dates every H trading days with a complete forward window, starting on
+    trading day `offset` (0 to H - 1) of the period."""
     d = fr.loc[start:end].dropna(subset=["rv"])
-    return d.iloc[::H]
+    return d.iloc[offset::H]
 
 
-def run(fr: pd.DataFrame, rule: Rule, start: str, end: str | None = None, cost_vol: float = 0.5) -> pd.DataFrame:
-    r = rolls(fr, start, end)
+def run(
+    fr: pd.DataFrame, rule: Rule, start: str, end: str | None = None, cost_vol: float = 0.5, offset: int = 0
+) -> pd.DataFrame:
+    """One monthly calendar: the whole position is sold every H trading days."""
+    r = rolls(fr, start, end, offset)
     traded = np.array([rule.trade(row) for row in r.itertuples()])
     pnl = np.where(traded, short_var_pnl(r["vix"].to_numpy(), r["rv_vol"].to_numpy(), cost_vol), 0.0)
     return pd.DataFrame({"vix": r["vix"], "rv_vol": r["rv_vol"], "traded": traded, "pnl": pnl}, index=r.index)
 
 
-def stats(res: pd.DataFrame) -> dict:
-    p = res["pnl"].to_numpy()
-    t = res["traded"].to_numpy()
+def swap_days(
+    fr: pd.DataFrame, rule: Rule, start: str, end: str | None = None, cost_vol: float = 0.5
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """What the swap sold at each close earns on each of the next H days, per $1 of its vega (zero
+    where the rule stays out), and whether the rule sold.
+
+    A swap struck at K collects K / (2H) a day and pays 252 r^2 / (2KH) for that day's return r in
+    points; its H days add up to `short_var_pnl`. The cost falls on the first day."""
+    d = fr.loc[start:end].dropna(subset=["rv"])
+    traded = np.array([rule.trade(row) for row in d.itertuples()])
+    after = fr.index.get_indexer(d.index)[:, None] + 1 + np.arange(H)
+    k = d["vix"].to_numpy()[:, None]
+    pnl = (k**2 - 252 * (100 * fr["r"].to_numpy()[after]) ** 2) / (2 * k * H)
+    pnl[:, 0] -= cost_vol
+    return pd.DataFrame(np.where(traded[:, None], pnl, 0.0), index=d.index), traded
+
+
+def ladder(days: pd.DataFrame, calendar: pd.DatetimeIndex) -> pd.Series:
+    """PnL per calendar month of selling 1/H of the position at every close.
+
+    `days` holds one row per close and one column per day held (`swap_days`, `straddle.every_close`);
+    `calendar` is the full list of trading days. The total equals the average total of the H monthly
+    calendars. The position builds up over the first H days and runs off over the last H."""
+    at, h = calendar.get_indexer(days.index), days.shape[1]
+    pnl = np.zeros(len(calendar))
+    for j, col in enumerate(days.to_numpy().T):
+        pnl[at + 1 + j] += col / h
+    live = slice(at[0] + 1, at[-1] + 1 + h)
+    out = pd.Series(pnl[live], index=calendar[live])
+    return out.groupby(out.index.to_period("M")).sum()
+
+
+def stats(pnl: pd.Series) -> dict:
+    """Summary of a monthly PnL series, indexed by roll date (`run`) or by month (`ladder`)."""
+    p = pnl.to_numpy()
     sd = p.std(ddof=1)
     cum = np.cumsum(p)
     dd = cum - np.maximum.accumulate(np.maximum(cum, 0.0))
-    worst = res["pnl"].idxmin()
+    worst = pnl.idxmin()
     tail = np.sort(p)[: max(1, int(0.05 * len(p)))]
     return {
-        "rolls": int(len(p)),
-        "traded": int(t.sum()),
-        "share_traded": float(t.mean()),
+        "months": int(len(p)),
         "mean_pnl": float(p.mean()),
         "sd_pnl": float(sd),
         "sharpe_ann": float(p.mean() / sd * np.sqrt(ROLLS_PER_YEAR)) if sd > 0 else 0.0,
         "skew": float(((p - p.mean()) ** 3).mean() / sd**3) if sd > 0 else 0.0,
-        "hit_rate": float((p[t] > 0).mean()) if t.any() else 0.0,
         "worst_pnl": float(p.min()),
-        "worst_date": str(worst.date()),
+        "worst_date": str(worst.date()) if isinstance(worst, pd.Timestamp) else str(worst),
         "cvar5": float(tail.mean()),
         "max_drawdown": float(dd.min()),
         "total": float(cum[-1]),

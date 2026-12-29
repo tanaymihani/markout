@@ -53,7 +53,15 @@ def hedge_month(returns: np.ndarray, sigma: float, hedge_bps: float = 0.0) -> di
     x = ds / s[:-1]
     attribution = float(np.sum(0.5 * dollar_gamma * (sigma**2 * DT - x**2)))
     trades = np.abs(np.diff(np.concatenate([[0.0], delta, [0.0]])))  # open, rebalance, close
-    hedge_cost = hedge_bps * 1e-4 * float(np.sum(trades * s))
+    costs = hedge_bps * 1e-4 * trades * s
+    hedge_cost = float(np.sum(costs))
+    # the same PnL day by day: the straddle marked at its own implied vol, plus the hedge
+    mid = bs.price(s[1:-1], 1.0, tau[1:], 0.0, 0.0, sigma, "call") + bs.price(
+        s[1:-1], 1.0, tau[1:], 0.0, 0.0, sigma, "put"
+    )
+    value = np.concatenate([[premium], mid, [abs(s[-1] - 1.0)]])
+    daily = delta * ds - np.diff(value) - costs[1:]
+    daily[0] -= costs[0]
     weight = 0.5 * float(np.sum(dollar_gamma)) * DT  # multiplies (sigma^2 - R_eff^2)
     return {
         "pnl": (gross - hedge_cost) / vega_pt,
@@ -63,27 +71,21 @@ def hedge_month(returns: np.ndarray, sigma: float, hedge_bps: float = 0.0) -> di
         "exposure": weight / (vega / (2 * sigma)),
         "eff_vol": 100 * float(np.sqrt(np.sum(dollar_gamma * x**2) / (np.sum(dollar_gamma) * DT))),
         "premium_per_vega": premium / vega_pt,
+        "daily": daily / vega_pt,
     }
 
 
-def run(
-    fr: pd.DataFrame,
-    start: str,
-    end: str | None = None,
-    cost_vol: float = 0.5,
-    hedge_bps: float = 1.0,
-    vol_shift: float = 0.0,
-) -> pd.DataFrame:
-    """Every roll from strategy.rolls: the hedged straddle and the variance swap on the same
-    month, both per $1 of vega and net of `cost_vol`. `vol_shift` prices (and hedges) the
-    straddle that many vol points away from VIX; real ATM options trade below VIX, so the
-    realistic shifts are negative."""
-    r = S.rolls(fr, start, end)
+def _months(
+    fr: pd.DataFrame, r: pd.DataFrame, cost_vol: float, hedge_bps: float, vol_shift: float
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The hedged straddle and the variance swap sold on each date of `r`: totals, and the straddle
+    day by day (option cost on the first day)."""
     pos = fr.index.get_indexer(r.index)
     rets = fr["r"].to_numpy()
-    rows = []
-    for p, row in zip(pos, r.itertuples()):
+    rows, days = [], np.empty((len(r), H))
+    for i, (p, row) in enumerate(zip(pos, r.itertuples())):
         m = hedge_month(rets[p + 1 : p + 1 + H], (row.vix + vol_shift) / 100, hedge_bps)
+        days[i] = m["daily"]
         rows.append(
             {
                 "vix": row.vix,
@@ -97,9 +99,34 @@ def run(
                 "eff_vol": m["eff_vol"],
             }
         )
-    return pd.DataFrame(rows, index=r.index)
+    days[:, 0] -= cost_vol
+    return pd.DataFrame(rows, index=r.index), pd.DataFrame(days, index=r.index)
 
 
-def as_strategy(res: pd.DataFrame, col: str) -> pd.DataFrame:
-    """One instrument's PnL in the shape strategy.stats expects."""
-    return pd.DataFrame({"pnl": res[col], "traded": True}, index=res.index)
+def run(
+    fr: pd.DataFrame,
+    start: str,
+    end: str | None = None,
+    cost_vol: float = 0.5,
+    hedge_bps: float = 1.0,
+    vol_shift: float = 0.0,
+    offset: int = 0,
+) -> pd.DataFrame:
+    """Every roll from strategy.rolls: the hedged straddle and the variance swap on the same
+    month, both per $1 of vega and net of `cost_vol`. `vol_shift` prices (and hedges) the
+    straddle that many vol points away from VIX; real ATM options trade below VIX, so the
+    realistic shifts are negative."""
+    return _months(fr, S.rolls(fr, start, end, offset), cost_vol, hedge_bps, vol_shift)[0]
+
+
+def every_close(
+    fr: pd.DataFrame,
+    start: str,
+    end: str | None = None,
+    cost_vol: float = 0.5,
+    hedge_bps: float = 1.0,
+    vol_shift: float = 0.0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`run` for a straddle sold at every close, plus its day-by-day PnL in the shape strategy.ladder
+    takes. Rows `k::H` of the first frame are the monthly calendar with offset k."""
+    return _months(fr, fr.loc[start:end].dropna(subset=["rv"]), cost_vol, hedge_bps, vol_shift)

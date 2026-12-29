@@ -54,6 +54,51 @@ def test_rules_use_the_term_structure_and_the_forecast():
     assert not S.Rule("h", har_tau=0.0).trade(row(har=float("nan")))
 
 
+def frame(n=400, seed=2, vix=20.0):
+    """Lognormal index with a VIX that wanders around `vix` and a term structure that flips now and then."""
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2000-01-03", periods=n)
+    v = vix * np.exp(np.cumsum(rng.normal(0, 0.03, n)) - np.linspace(0, 0.1, n))
+    spx = 100 * np.exp(np.cumsum(rng.normal(0, 0.012, n)))
+    return vrp.frame(pd.DataFrame({"spx": spx, "vix": v, "vix3m": v + rng.normal(0.5, 1.0, n)}, index=idx))
+
+
+def test_the_days_of_a_swap_add_up_to_its_payoff():
+    fr = frame()
+    for rule in (S.Rule("always"), S.Rule("contango", use_contango=True)):
+        days, traded = S.swap_days(fr, rule, "2000-01-03", cost_vol=0.5)
+        assert days.shape[1] == S.H and 0 < traded.mean() <= 1
+        for k in (0, 7, 20):  # any single calendar is every H-th row
+            one = S.run(fr, rule, "2000-01-03", cost_vol=0.5, offset=k)
+            pd.testing.assert_series_equal(days.iloc[k :: S.H].sum(axis=1), one["pnl"], check_names=False)
+
+
+def test_the_ladder_holds_every_start_day_with_the_same_weight():
+    fr = frame()
+    rule = S.Rule("contango", use_contango=True)
+    days, _ = S.swap_days(fr, rule, "2000-01-03")
+    months = S.ladder(days, fr.index)
+    totals = [S.run(fr, rule, "2000-01-03", offset=k)["pnl"].sum() for k in range(S.H)]
+    assert months.sum() == pytest.approx(np.mean(totals))
+    assert months.index.is_monotonic_increasing and months.index.is_unique
+    # booked on the day it is earned: shocking one day's return moves that month's PnL and no other
+    d = fr.index[150]
+    shocked = fr.copy()
+    shocked.loc[d, "r"] = 0.2
+    moved = S.ladder(S.swap_days(shocked, rule, "2000-01-03")[0], fr.index) - months
+    assert moved[d.to_period("M")] < -1.0
+    assert moved.drop(d.to_period("M")).abs().max() < 1e-12
+
+
+def test_a_swap_never_books_a_day_before_it_was_sold():
+    fr = frame()
+    days, _ = S.swap_days(fr.loc[:], S.Rule("always"), "2000-06-01", "2000-06-01", cost_vol=0.0)
+    r = fr["r"].to_numpy()
+    at = fr.index.get_loc(pd.Timestamp("2000-06-01"))
+    k = fr["vix"].iloc[at]
+    np.testing.assert_allclose(days.iloc[0], (k**2 - 252 * (100 * r[at + 1 : at + 22]) ** 2) / (2 * k * 21))
+
+
 def test_exact_kelly_matches_the_binary_bet_and_mu_sigma2_overbets_fat_tails():
     # win 1 with prob 0.6, lose 1 with prob 0.4: Kelly f* = 0.6 - 0.4 = 0.2
     pnl = np.array([1.0] * 60 + [-1.0] * 40)
@@ -119,3 +164,23 @@ def test_straddle_months_line_up_with_the_variance_swap():
     assert (costly["straddle"] < res["straddle"]).all()  # every month trades the hedge
     cheap = ST.run(fr, "2000-01-03", cost_vol=0.0, hedge_bps=0.0, vol_shift=-2.0)
     assert cheap["straddle"].mean() < res["straddle"].mean()
+
+
+def test_the_days_of_a_hedged_straddle_add_up_to_its_month():
+    rng = np.random.default_rng(3)
+    for bps in (0.0, 1.0, 25.0):
+        m = ST.hedge_month(rng.normal(0, 0.015, 21), 0.18, hedge_bps=bps)
+        assert len(m["daily"]) == 21
+        assert m["daily"].sum() == pytest.approx(m["pnl"])
+    quiet = ST.hedge_month(np.zeros(21), 0.20)["daily"]
+    assert (quiet > 0).all() and quiet[-1] == quiet.max()  # time decay, fastest on the last day
+
+
+def test_straddles_sold_at_every_close_contain_every_calendar():
+    fr = frame(n=200)
+    each, days = ST.every_close(fr, "2000-01-03", vol_shift=-1.0)
+    np.testing.assert_allclose(days.sum(axis=1), each["straddle"])
+    for k in (0, 13):
+        pd.testing.assert_frame_equal(each.iloc[k :: S.H], ST.run(fr, "2000-01-03", vol_shift=-1.0, offset=k))
+    swaps, _ = S.swap_days(fr, S.Rule("always"), "2000-01-03")
+    np.testing.assert_allclose(swaps.sum(axis=1), each["var_swap"])
