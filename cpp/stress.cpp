@@ -5,7 +5,7 @@
 //
 // Whether the results are right is the business of the Python tests, which compare every number with a reference.
 // This asks what those cannot see: reads and writes out of bounds, use after free, integer overflow. In each round
-//   * a small random exchange writes a feed and keeps its own books in maps; both sinks read the feed in random
+//   * a small random exchange writes a feed and keeps its own books in maps; all four sinks read it in random
 //     pieces, and the handler's books have to equal the maps;
 //   * the same feed is read again with other contents in some of its messages, which must not stop anything, and
 //     with pieces cut out, repeated or overwritten, which may be refused, with std::invalid_argument and nothing else;
@@ -26,7 +26,9 @@
 #include <utility>
 #include <vector>
 
+#include "execution.hpp"
 #include "itch.hpp"
+#include "maker.hpp"
 #include "market.hpp"
 #include "queue_sim.hpp"
 #include "rows.hpp"
@@ -65,7 +67,8 @@ class Exchange {
     }
 
     void step() {
-        now_ += pick(rng_, 0, 3) == 0 ? pick(rng_, 0, 2'000'000'000) : pick(rng_, 0, 50'000);
+        const auto pause = pick(rng_, 0, 9);  // three messages in ten come together with the one before
+        now_ += pause < 3 ? 0 : pause < 5 ? pick(rng_, 0, 2'000'000'000) : pick(rng_, 0, 50'000);
         const auto kind = pick(rng_, 0, 99);
         const auto locate = static_cast<std::uint16_t>(pick(rng_, 1, stocks_));
         if (kind < 45 || live_.empty()) {
@@ -218,7 +221,7 @@ class Exchange {
     std::vector<std::array<Levels, 2>> books_;  // by locate; asks, bids
 };
 
-// ------------------------------------------------------------------ the two sinks
+// ------------------------------------------------------------------ the four sinks
 template <class Sink>
 void read_in_pieces(Handler<Sink>& h, const Bytes& feed, Rng& rng) {
     const std::int64_t most = std::int64_t{1} << pick(rng, 0, 14);
@@ -275,6 +278,81 @@ void market(const Bytes& feed, const Exchange* truth, Rng& rng) {
         if (h.stocks()[k].listing.symbol == "S1") traced += orders;
     }
     require(static_cast<std::int64_t>(sink.records().size()) == traced, "traced orders got lost");
+    if (truth != nullptr) truth->agree(h.stocks());
+}
+
+void desk(const Bytes& feed, const Exchange* truth, Rng& rng) {
+    Work work;
+    work.first = 34'000'000'000'000 + pick(rng, 0, 1'000'000'000);
+    work.last = work.first + pick(rng, 0, 400'000'000'000);
+    work.every = pick(rng, 50'000'000, 3'000'000'000);
+    work.staggered = pick(rng, 0, 1) == 0;
+    work.shares = pick(rng, 1, 400);
+    work.levels = static_cast<std::size_t>(pick(rng, 1, 12));
+    work.latency = pick(rng, 0, 1) == 0 ? 0 : pick(rng, 0, 1'000'000'000);
+    for (auto n = pick(rng, 1, 6); n > 0; --n) {
+        const auto tenths = [&] { return pick(rng, 0, 1) == 0 ? 0.0 : 0.1 * static_cast<double>(pick(rng, 0, 10)); };
+        const double thin = tenths(), tight = tenths();
+        const std::int64_t wait = pick(rng, 0, 3) == 0 ? 0 : pick(rng, 0, 20'000'000'000);
+        const std::int64_t lag = pick(rng, 0, 1) == 0 ? 0 : pick(rng, 0, 1'000'000'000);
+        const bool peg = pick(rng, 0, 2) > 0, back = pick(rng, 0, 1) == 0;
+        work.tactics.push_back(Tactic{wait, peg, back, thin, tight, pick(rng, 0, 1'000'000'000), lag});
+    }
+    const std::vector<Tactic> tactics = work.tactics;
+    const bool instant = work.latency == 0;
+    Execution sink(std::move(work), pick(rng, 0, 3) == 0 ? std::vector<std::string>{"S1"} : std::vector<std::string>{}, {"S1"});
+    Handler<Execution> h(sink);
+    read_in_pieces(h, feed, rng);
+    sink.finish(h.stocks());
+    for (std::size_t k = 0; k < h.stocks().size(); ++k) {
+        const Bill& b = sink.bill(k);
+        std::int64_t jobs = 0;
+        for (const std::int64_t n : b.jobs) jobs += n;
+        if (h.stocks()[k].listing.symbol == "S1") {
+            require(static_cast<std::int64_t>(sink.done().size()) == jobs, "jobs got lost");
+            require(sink.costs().size() == sink.done().size() * tactics.size() * kModels, "costs got lost");
+        }
+        for (std::size_t a = 0; truth != nullptr && !b.got.empty() && a < tactics.size(); ++a) {
+            const double* const got = b.got.data() + a * kModels;
+            const auto most = static_cast<double>(jobs) + 1e-6;
+            require(got[0] <= most && got[1] >= -1e-6 && got[2] >= -1e-6, "a job was filled more than once");
+            if (!tactics[a].peg) require(got[0] >= got[1] - 1e-6 && got[1] >= got[2] - 1e-6, "fills of a job do not nest");
+            if (tactics[a].wait == 0) {  // on the way there the price may move in its favor
+                require(got[0] == 0, "an order that crossed was filled at rest");
+                require(!instant || b.cost[a * kModels] >= -1e-6, "crossing was free");
+            }
+        }
+    }
+    if (truth != nullptr) truth->agree(h.stocks());
+}
+
+void maker(const Bytes& feed, const Exchange* truth, Rng& rng) {
+    Shift shift;
+    shift.first = 34'000'000'000'000 + pick(rng, 0, 1'000'000'000);
+    shift.last = shift.first + pick(rng, 0, 400'000'000'000);
+    shift.shares = pick(rng, 1, 400);
+    shift.horizons = {pick(rng, 0, 100'000'000), pick(rng, 100'000'000, 20'000'000'000)};
+    for (auto n = pick(rng, 1, 4); n > 0; --n) {
+        const std::int64_t delay = pick(rng, 0, 1) == 0 ? 0 : pick(rng, 0, 1'000'000'000);
+        shift.policies.push_back(Policy{0.1 * static_cast<double>(pick(rng, 0, 10)), shift.shares * pick(rng, 1, 5), delay});
+    }
+    const std::vector<Policy> policies = shift.policies;
+    Maker sink(std::move(shift), {}, {"S1"});
+    Handler<Maker> h(sink);
+    read_in_pieces(h, feed, rng);
+    sink.finish(h.stocks());
+    std::vector<std::int64_t> held(policies.size() * kModels), added(held);
+    std::size_t s1 = 0;
+    for (const Trade& t : sink.trades()) {
+        s1 = t.locate;
+        added[t.trader] += t.shares;
+        held[t.trader] += t.side * t.shares;
+        require(std::abs(held[t.trader]) <= policies[t.trader / kModels].limit, "the maker holds more than it may");
+    }
+    for (std::size_t j = 0; !sink.trades().empty() && j < held.size(); ++j) {
+        const Account& a = sink.accounts(s1)[j];
+        require(a.added == added[j] && a.taken == std::abs(held[j]), "the maker's books do not add up");
+    }
     if (truth != nullptr) truth->agree(h.stocks());
 }
 
@@ -408,15 +486,13 @@ int main(int argc, char** argv) {
         Exchange exchange(rng);
         for (auto n = pick(rng, 1, 1500); n > 0; --n) exchange.step();
         bytes += exchange.feed().size();
-        rows(exchange.feed(), &exchange, rng);
-        market(exchange.feed(), &exchange, rng);
-        rows(distorted(exchange.feed(), rng), nullptr, rng);
-        market(distorted(exchange.feed(), rng), nullptr, rng);
-        for (const bool as_rows : {true, false}) {
+        for (const auto read : {rows, market, desk, maker}) {
+            read(exchange.feed(), &exchange, rng);
+            read(distorted(exchange.feed(), rng), nullptr, rng);
             const Bytes bad = damaged(exchange.feed(), rng);
             ++damaged_feeds;
             try {
-                as_rows ? rows(bad, nullptr, rng) : market(bad, nullptr, rng);
+                read(bad, nullptr, rng);
             } catch (const std::invalid_argument&) {
                 ++refused;
             }

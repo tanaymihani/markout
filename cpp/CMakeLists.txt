@@ -42,7 +42,7 @@ endif()
 set(MARKOUT_FLAGS ${MARKOUT_LIBCXX} -O3 -ffp-contract=off -Wall -Wextra)
 
 if(MARKOUT_SANITIZE)
-  add_executable(stress stress.cpp market.cpp queue_sim.cpp match_cancels.cpp)
+  add_executable(stress stress.cpp market.cpp execution.cpp maker.cpp queue_sim.cpp match_cancels.cpp)
   set(MARKOUT_CHECKS -fsanitize=address,undefined -fno-sanitize-recover=all)
   # the standard library's own bounds checks: libstdc++, libc++
   target_compile_definitions(stress PRIVATE _GLIBCXX_ASSERTIONS _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE)
@@ -55,7 +55,7 @@ find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 find_package(pybind11 CONFIG REQUIRED)
 
 pybind11_add_module(_queue_sim bindings.cpp queue_sim.cpp match_cancels.cpp)
-pybind11_add_module(_itch itch_bindings.cpp market.cpp)
+pybind11_add_module(_itch itch_bindings.cpp market.cpp execution.cpp maker.cpp)
 
 foreach(module _queue_sim _itch)
   target_include_directories(${module} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

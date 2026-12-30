@@ -1,24 +1,30 @@
-// pybind11 bindings: markout.lob._itch, the feed handler of itch.hpp with its two sinks.
+// pybind11 bindings: markout.lob._itch, the feed handler of itch.hpp with its four sinks.
 //
 //   Converter(symbols, levels, open, close, every)   LOBSTER rows of chosen stocks (rows.hpp)
 //   Market(plan..., trace)                           hypothetical orders in every stock (market.hpp)
+//   Execution(work..., only, trace)                  a trading desk's orders in every stock (execution.hpp)
+//   Maker(shift..., only, trace)                     a market maker in every stock (maker.hpp)
 //
-// Both take the feed piece by piece (`feed`, any bytes-like object, any boundaries) and release the GIL
+// All take the feed piece by piece (`feed`, any bytes-like object, any boundaries) and release the GIL
 // while they work, so a Python thread can decompress the next piece meanwhile.
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "execution.hpp"
 #include "itch.hpp"
+#include "maker.hpp"
 #include "market.hpp"
 #include "rows.hpp"
 
@@ -240,6 +246,114 @@ py::dict records(const Run<Market>& run) {
     return out;
 }
 
+// A field that is a flat vector for every item, as an array with the given further dimensions. Items that have
+// none (stocks the desk stayed out of) get zeros.
+template <class F>
+py::array_t<double> grid(const std::vector<std::size_t>& items, const std::vector<std::size_t>& shape, F&& of) {
+    std::vector<py::ssize_t> dims{static_cast<py::ssize_t>(items.size())};
+    std::size_t cells = 1;
+    for (const std::size_t n : shape) {
+        dims.push_back(static_cast<py::ssize_t>(n));
+        cells *= n;
+    }
+    py::array_t<double> out(dims);
+    double* p = out.mutable_data();
+    for (const std::size_t k : items) {
+        const std::vector<double>& x = of(k);
+        p = x.empty() ? std::fill_n(p, cells, 0.0) : std::copy(x.begin(), x.end(), p);
+    }
+    return out;
+}
+
+py::dict bills(const Run<Execution>& run) {
+    const auto who = listed(run);
+    const std::size_t tactics = run.sink.work().tactics.size();
+    py::dict out = stocks(run);
+#define MARKOUT_SUM(field) out[#field] = column(who, [&](std::size_t k) { return run.sink.bill(k).field; })
+    MARKOUT_SUM(jobs);
+    MARKOUT_SUM(inverse_mid);
+    MARKOUT_SUM(one_sided);
+    MARKOUT_SUM(crossed);
+    MARKOUT_SUM(halted);
+    MARKOUT_SUM(spoiled);
+    MARKOUT_SUM(mid);
+    MARKOUT_SUM(spread);
+#undef MARKOUT_SUM
+#define MARKOUT_GRID(field, ...) \
+    out[#field] = grid(who, {__VA_ARGS__}, [&](std::size_t k) -> const auto& { return run.sink.bill(k).field; })
+    MARKOUT_GRID(cost, tactics, kModels);
+    MARKOUT_GRID(got, tactics, kModels);
+    MARKOUT_GRID(relative_cost, kLopsided, tactics, kModels);
+    MARKOUT_GRID(relative_got, kLopsided, tactics, kModels);
+#undef MARKOUT_GRID
+    return out;
+}
+
+py::dict done(const Run<Execution>& run) {
+    const auto& all = run.sink.done();
+    const std::vector<py::ssize_t> shape{static_cast<py::ssize_t>(all.size()),
+                                         static_cast<py::ssize_t>(run.sink.work().tactics.size()),
+                                         static_cast<py::ssize_t>(kModels)};
+    py::dict out;
+    out["locate"] = column(all, [](const Done& j) { return std::int64_t{j.locate}; });
+    out["side"] = column(all, [](const Done& j) { return std::int64_t{j.side}; });
+#define MARKOUT_FIELD(field) out[#field] = column(all, [](const Done& j) { return j.field; })
+    MARKOUT_FIELD(start);
+    MARKOUT_FIELD(mid);
+    MARKOUT_FIELD(spread);
+    MARKOUT_FIELD(near);
+    MARKOUT_FIELD(far);
+#undef MARKOUT_FIELD
+    out["cost"] = py::array_t<double>(shape, run.sink.costs().data());
+    out["got"] = py::array_t<double>(shape, run.sink.gots().data());
+    return out;
+}
+
+// One value per stock, policy and model; zeros for the stocks it stayed out of.
+template <class F>
+auto per_trader(const Run<Maker>& run, F&& of) {
+    using T = std::decay_t<decltype(of(Account{}))>;
+    const auto who = listed(run);
+    const std::size_t traders = run.sink.shift().policies.size() * kModels;
+    std::vector<py::ssize_t> dims{static_cast<py::ssize_t>(who.size()), static_cast<py::ssize_t>(traders / kModels),
+                                  static_cast<py::ssize_t>(kModels)};
+    Shape<T>::dims(dims);
+    py::array_t<typename Shape<T>::Value> out(dims);
+    auto* p = out.mutable_data();
+    for (const std::size_t k : who) {
+        const auto& a = run.sink.accounts(k);
+        for (std::size_t j = 0; j < traders; ++j) Shape<T>::write(a.empty() ? T{} : of(a[j]), p);
+    }
+    return out;
+}
+
+py::dict accounts(const Run<Maker>& run) {
+    py::dict out = stocks(run);
+#define MARKOUT_FIELD(field) out[#field] = per_trader(run, [](const Account& a) { return a.field; })
+    MARKOUT_FIELD(cash);
+    MARKOUT_FIELD(edge);
+    MARKOUT_FIELD(marked);
+    MARKOUT_FIELD(added);
+    MARKOUT_FIELD(taken);
+    MARKOUT_FIELD(orders);
+#undef MARKOUT_FIELD
+    return out;
+}
+
+py::dict trades(const Run<Maker>& run) {
+    const auto& all = run.sink.trades();
+    py::dict out;
+    out["locate"] = column(all, [](const Trade& t) { return std::int64_t{t.locate}; });
+    out["trader"] = column(all, [](const Trade& t) { return std::int64_t{t.trader}; });
+    out["side"] = column(all, [](const Trade& t) { return std::int64_t{t.side}; });
+#define MARKOUT_FIELD(field) out[#field] = column(all, [](const Trade& t) { return t.field; })
+    MARKOUT_FIELD(ts);
+    MARKOUT_FIELD(shares);
+    MARKOUT_FIELD(price);
+#undef MARKOUT_FIELD
+    return out;
+}
+
 }  // namespace
 
 PYBIND11_MODULE(_itch, m) {
@@ -279,4 +393,50 @@ PYBIND11_MODULE(_itch, m) {
              "Call after the last piece: settles what is still open.")
         .def("summaries", &summaries, "Sums over the orders of every stock, besides what `stocks` returns.")
         .def("records", &records, "The orders of the traced stocks, one by one, in the order they were settled.");
+
+    py::class_<Run<Execution>> execution(m, "Execution", "Buy and sell a round lot in every stock, by many tactics.");
+    execution.def(py::init([](std::int64_t first, std::int64_t last, std::int64_t every, bool staggered,
+                              std::int64_t shares, std::size_t levels, std::int64_t latency,
+                              const std::vector<std::tuple<std::int64_t, bool, bool, double, double, std::int64_t, std::int64_t>>& tactics,
+                              std::vector<std::string> only, std::vector<std::string> trace) {
+                      Work work{first, last, every, staggered, shares, levels, latency, {}};
+                      for (const auto& [wait, peg, back, thin, tight, delay, lag] : tactics)
+                          work.tactics.push_back(Tactic{wait, peg, back, thin, tight, delay, lag});
+                      return std::make_unique<Run<Execution>>(std::move(work), std::move(only), std::move(trace));
+                  }),
+                  py::arg("first"), py::arg("last"), py::arg("every"), py::arg("staggered"), py::arg("shares"),
+                  py::arg("levels"), py::arg("latency"), py::arg("tactics"), py::arg("only") = std::vector<std::string>{},
+                  py::arg("trace") = std::vector<std::string>{});
+    common<Execution>(execution);
+    execution
+        .def("finish",
+             [](Run<Execution>& run) {
+                 run.handler.finish();
+                 run.sink.finish(run.handler.stocks());
+             },
+             "Call after the last piece: settles what is still open.")
+        .def("bills", &bills, "Sums over the jobs of every stock, besides what `stocks` returns.")
+        .def("done", &done, "The jobs of the traced stocks, one by one, in the order they were settled.");
+
+    py::class_<Run<Maker>> maker(m, "Maker", "A small market maker in every stock, by many policies.");
+    maker.def(py::init([](std::int64_t first, std::int64_t last, std::int64_t shares,
+                          const std::array<std::int64_t, kMarks>& horizons,
+                          const std::vector<std::tuple<double, std::int64_t, std::int64_t>>& policies,
+                          std::vector<std::string> only, std::vector<std::string> trace) {
+                  Shift shift{first, last, shares, horizons, {}};
+                  for (const auto& [aside, limit, delay] : policies) shift.policies.push_back(Policy{aside, limit, delay});
+                  return std::make_unique<Run<Maker>>(std::move(shift), std::move(only), std::move(trace));
+              }),
+              py::arg("first"), py::arg("last"), py::arg("shares"), py::arg("horizons"), py::arg("policies"),
+              py::arg("only") = std::vector<std::string>{}, py::arg("trace") = std::vector<std::string>{});
+    common<Maker>(maker);
+    maker
+        .def("finish",
+             [](Run<Maker>& run) {
+                 run.handler.finish();
+                 run.sink.finish(run.handler.stocks());
+             },
+             "Call after the last piece: settles what is still open.")
+        .def("accounts", &accounts, "What every policy did in every stock, besides what `stocks` returns.")
+        .def("trades", &trades, "The fills of the traced stocks, one by one.");
 }

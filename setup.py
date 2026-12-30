@@ -3,8 +3,9 @@ handler (`markout.lob._itch`).
 
 Everything else lives in pyproject.toml. Both are optional: without a C++17 compiler the build skips them, and
 markout uses the Python engines, which give the same results more slowly (`markout.lob.fills.cpp_available()`
-says which one you have). Only the whole-exchange simulator (`markout.lob.market`) needs the compiled code.
-`make cpp` still builds the same modules with CMake for development.
+says which one you have). Only the simulators that cover every stock at once need the compiled code
+(`markout.lob.market`, `markout.lob.execution` and `markout.lob.maker`). `make cpp` still builds the same
+modules with CMake for development.
 """
 
 import os
@@ -42,7 +43,7 @@ def macos_libcxx() -> list[str]:
 
 MODULES = {
     "_queue_sim": ["cpp/bindings.cpp", "cpp/match_cancels.cpp", "cpp/queue_sim.cpp"],
-    "_itch": ["cpp/itch_bindings.cpp", "cpp/market.cpp"],
+    "_itch": ["cpp/itch_bindings.cpp", "cpp/market.cpp", "cpp/execution.cpp", "cpp/maker.cpp"],
 }
 flags = FLAGS + macos_libcxx()
 extensions = [

@@ -150,3 +150,22 @@ def test_version_is_defined_once(capsys):
     cff = (ROOT / "CITATION.cff").read_text()
     assert f"\nversion: {__version__}\n" in cff  # GitHub's "Cite this repository" and Zenodo read it
     assert cli.main(["--version"]) == 0 and capsys.readouterr().out.strip() == __version__
+
+
+def test_pip_and_cmake_build_the_same_cpp_files():
+    """`make cpp` goes through CMake, a wheel through setup.py. A file missing from one list breaks that install."""
+    import ast
+    import re
+
+    from markout.paths import ROOT
+
+    modules = next(
+        node.value
+        for node in ast.walk(ast.parse((ROOT / "setup.py").read_text()))
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "MODULES"
+    )
+    pip = {name: {f.removeprefix("cpp/") for f in files} for name, files in ast.literal_eval(modules).items()}
+    lists = (ROOT / "cpp" / "CMakeLists.txt").read_text()
+    cmake = {name: set(files.split()) for name, files in re.findall(r"pybind11_add_module\((\w+) ([^)]+)\)", lists)}
+    assert pip == cmake
+    assert set().union(*pip.values()) == {f.name for f in (ROOT / "cpp").glob("*.cpp")} - {"stress.cpp"}

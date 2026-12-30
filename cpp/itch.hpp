@@ -2,9 +2,11 @@
 //
 // The C++ side of markout.lob.itch. `Handler` walks the length-prefixed messages, keeps every
 // displayed order of every stock in one table and every book as two sorted arrays, and tells a
-// `Sink` what happened in LOBSTER's terms (`Event`). There are two sinks. `Rows` (rows.hpp) writes
-// the LOBSTER rows of chosen stocks and equals the Python converter row for row. `Market`
-// (market.hpp) places hypothetical orders in every book and follows them through the queue.
+// `Sink` what happened in LOBSTER's terms (`Event`). There are four sinks. `Rows` (rows.hpp) writes
+// the LOBSTER rows of chosen stocks and equals the Python converter row for row. The others place
+// hypothetical orders in every book and follow them through the queue: `Market` (market.hpp) one after
+// the other, `Execution` (execution.hpp) the way a desk works that has to buy or sell, and `Maker`
+// (maker.hpp) the way a small market maker does.
 //
 // Three things make it fast:
 //   * all orders of the day share one open-addressing table, so an order costs no allocation;

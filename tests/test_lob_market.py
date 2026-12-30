@@ -38,6 +38,7 @@ def as_itch(m: Messages, locate: int, first_ref: int = 0) -> list[tuple[int, byt
         t, kind, d = round(m.time[n] * NS), m.type[n], int(m.direction[n])
         ref, size, price = int(m.order_id[n]) + first_ref, int(m.size[n]), int(m.price[n])
         side = b"B" if d > 0 else b"S"
+        then = n + 1 < len(m) and (m.time[n + 1], m.type[n + 1], m.direction[n + 1]) == (m.time[n], MsgType.SUBMIT, d)
         if n == done:  # already told by the message before
             continue
         if kind == MsgType.SUBMIT:
@@ -46,6 +47,9 @@ def as_itch(m: Messages, locate: int, first_ref: int = 0) -> list[tuple[int, byt
             put(b"C", "QIQcI", ref, size, 0, b"N", price + d * TICK)
         elif kind == MsgType.CANCEL:
             put(b"X", "QI", ref, size)
+        elif kind == MsgType.DELETE and then:  # one message for the order that leaves and the one in its place
+            put(b"U", "QQII", ref, int(m.order_id[n + 1]) + first_ref, int(m.size[n + 1]), int(m.price[n + 1]))
+            done = n + 1
         elif kind == MsgType.DELETE:
             put(b"D", "Q", ref)
         elif kind == MsgType.EXECUTE:
