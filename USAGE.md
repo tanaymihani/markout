@@ -92,6 +92,47 @@ SIRI      9074         0.310        0.212            1.821          -3.223
 `market.Plan` changes when orders are placed, their size and how long they rest, and
 `trace=["INTC"]` returns the orders of a stock one by one.
 
+**Two jobs of a trading desk.** `execution` works an order to buy and one to sell in every stock each
+minute, with any tactics you name, and says what a share cost against the mid at the start. Here
+are four ways to get 100 shares within 60 seconds, in basis points and with fills in the real queue:
+
+```console
+>>> import pandas as pd
+>>> from markout.lob import execution
+>>> day = Path("data/raw/itch/01302019.NASDAQ_ITCH50.gz")
+>>> ways = (execution.Tactic(), execution.Tactic(wait=60), execution.Tactic(wait=60, peg=True),
+...         execution.Tactic(wait=60, peg=True, back=False, lag=0.005))
+>>> run = execution.run(itch.feed(day), execution.Work(tactics=ways), only=["F", "KO"])
+>>> pd.DataFrame(1e4 * run.average()[:, :, 1], run.stocks["symbol"], map(str, ways)).round(2)
+        cross  post 60  peg 60  chase 60 lag 5 ms
+symbol
+F        5.82     5.75    5.58               5.70
+KO       1.09     0.97    0.77               0.88
+```
+
+*cross* takes the other side at once and *post* rests at the best price; whatever is left after 60
+seconds crosses. *peg* follows the best price of everybody else both ways, as an exchange's pegged
+order does. *chase* goes after the price when it runs away but never steps back (`back=False`), here 5 ms
+late (`lag`). In these two busy stocks *peg* is the cheapest, in most others it is *chase* (report 12). `thin` and `tight` make an order cross earlier. The last axis of `run.average()` is the
+fill model, in the order of `fills.ALL_MODELS`.
+
+`maker` keeps an order on both sides of every stock all day and says what is left in dollars, after a
+rebate and a fee in cents a share:
+
+```console
+>>> from markout.lob import maker
+>>> from markout.lob.fills import ALL_MODELS
+>>> shift = maker.run(itch.feed(day), maker.Shift(), only=["F", "KO"])
+>>> pd.DataFrame(shift.net(rebate=0.20, fee=0.30)[:, 0], shift.stocks["symbol"], ALL_MODELS).round(2)
+        touch   fifo  through     l2
+symbol
+F        52.9 -16.10   -16.50  41.07
+KO       89.1 -48.01  -218.69 -92.04
+```
+
+Leave `only` out for every stock of the exchange. Report 12 compares such tactics and policies on ten
+days (`make trading-desks`).
+
 **Asking from another program.** `markout mcp` serves the simulator over the
 [Model Context Protocol](https://modelcontextprotocol.io) on standard input and output. It needs
 one more package, `pip install -e ".[mcp]"`, and the client starts it:

@@ -15,7 +15,7 @@ authors:
 repository-code: "https://github.com/tanaymihani/markout"
 url: "https://tanaymihani.github.io/markout/"
 license: MIT
-version: 1.2.0
+version: 1.3.0
 date-released: 2026-12-29
 keywords:
   - market microstructure

@@ -6,6 +6,21 @@ All notable changes to this project are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+### Added
+
+- Report 12, two jobs of a trading desk: getting orders done cheaply and making a market, in every stock that
+  trades enough, against the baselines of published studies. Every choice is made on five days and paid
+  on five later ones. In both jobs touch fills lead to other decisions than the real queue, because they
+  charge nothing for giving up a place in the line. `make trading-desks` runs the ten days.
+- `markout.lob.execution` (C++): works orders with any number of tactics in every stock of a raw ITCH day, in
+  one pass and under all four fill models. A tactic can rest, follow the best price both ways like an
+  exchange's pegged order or only toward the market, at once or with a delay, and cross early when the
+  other side gets thin or the spread tight.
+- `markout.lob.maker` (C++): a small market maker with a position limit in every stock of a raw ITCH day,
+  with its profit under all four fill models.
+
 ## [1.2.0] - 2026-12-29
 
 ### Fixed
@@ -205,7 +220,8 @@ engineering to keep both honest.
 - The live contest adapter (`cup.api.LiveAPI`) is not written: the platform documents its
   API only to registered participants. The desk runs on the paper exchange until then.
 
-[Unreleased]: https://github.com/tanaymihani/markout/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/tanaymihani/markout/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/tanaymihani/markout/releases/tag/v1.3.0
 [1.2.0]: https://github.com/tanaymihani/markout/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tanaymihani/markout/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tanaymihani/markout/releases/tag/v1.0.0

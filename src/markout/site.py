@@ -342,6 +342,27 @@ def findings() -> list[tuple[str, str, str]]:
                 ),
             )
         )
+    td = results.load("trading_desks")
+    if td:
+        n, x = td["trade"]["stocks"]["all"], td["make"]["0.20"]["lists"]["touch, both"]
+        rest = td["trade"]["paid"]["60"]["before fees"]["post"]["all"]["mean"]
+        touch, queue = (td["trade"]["chosen by"]["60"]["before fees"][m]["simple"] for m in ("touch", "fifo"))
+        out.append(
+            (
+                "Two jobs of a trading desk",
+                "12_trading_desks",
+                (
+                    "An order that has to trade within a minute goes after the best price when it runs away. Should it also step "
+                    f"back when the others do? Touch fills say yes in <span class=num>{100 * touch['peg'] / n:.0f}%</span> of "
+                    f"{n:,} stocks, the queue in <span class=num>{100 * queue['peg'] / n:.0f}%</span>. On later days a desk that "
+                    f"asks the queue pays <span class=num>{queue['paid']['mean']:.0f}%</span> of the cost of crossing the spread, "
+                    f"one that asks touch fills <span class=num>{touch['paid']['mean']:.0f}%</span>, and the usual baseline of "
+                    f"published studies <span class=num>{rest:.0f}%</span>. A small market maker that goes where touch fills send it is promised "
+                    f"<span class=num>${x['promised']['mean']:,.0f}</span> a day and loses "
+                    f"<span class=num>${-x['paid']['mean']:,.0f}</span>."
+                ),
+            )
+        )
     ar = results.load("arena")
     if ar:
         k = {r["K"]: r for r in ar["arena"]["k_sweep"]}

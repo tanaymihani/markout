@@ -166,6 +166,15 @@ def results_section() -> list[str]:
             _fig("l_pays", "Stocks in which the average fill gains, against the rebate, by fill model"),
             "",
         ]
+    desks = _read("12_trading_desks")
+    if desks:
+        out += [
+            "**12 · Two jobs of a trading desk.** What does an honest fill model change when it is put to work, the decision or "
+            "only the expected bill? " + _answer(desks),
+            "",
+            _fig("m_tactics", "Cost of five ways to work an order, before and after fees, within one and five minutes"),
+            "",
+        ]
     b, ex = results.load("cpp_bench"), results.load("whole_exchange")
     if b:
         out += [
@@ -327,6 +336,21 @@ def brief() -> list[str]:
             f"{1 - slope:.2f} × the touch markout minus {level:.2f} × the half-spread, cuts the error by {100 * cut:.0f}% on stocks "
             "and days it had not seen."
         )
+    td = results.load("trading_desks")
+    if td:
+        n, x = td["trade"]["stocks"]["all"], td["make"]["0.20"]["lists"]["touch, both"]
+        rest = td["trade"]["paid"]["60"]["before fees"]["post"]["all"]["mean"]
+        touch, queue = (td["trade"]["chosen by"]["60"]["before fees"][m]["simple"] for m in ("touch", "fifo"))
+        out.append(
+            f"**Put to work.** Two jobs of a trading desk in {n:,} stocks, every choice made on five days and paid on five later "
+            f"ones. An order that has to trade within a minute goes after the best price when it runs away. Should it also step back "
+            f"when the others do, like an exchange's pegged order? Touch fills say yes in {100 * touch['peg'] / n:.0f}% of the "
+            f"stocks, the queue in {100 * queue['peg'] / n:.0f}%. A desk that asks the queue then pays {queue['paid']['mean']:.0f}% of "
+            f"the cost of crossing the spread, one that asks touch fills {touch['paid']['mean']:.0f}%, and an order that rests in one "
+            f"place, the usual baseline of published studies, {rest:.0f}%. A small market maker that goes where touch fills send it, "
+            f"into {x['stocks']} stocks, is promised ${x['promised']['mean']:,.0f} a day and loses "
+            f"${-x['paid']['mean']:,.0f}."
+        )
     ar = results.load("arena")
     if ar:
         k = {r["K"]: r for r in ar["arena"]["k_sweep"]}
@@ -410,7 +434,7 @@ def replications_section() -> list[str]:
 def build() -> str:
     a = results.load("auction") or {}
     times = (a.get("holdout") or {}).get("accessed")
-    ro, lb, ex = (results.load(k) for k in ("real_orders", "labels", "whole_exchange"))
+    ro, lb, ex, td = (results.load(k) for k in ("real_orders", "labels", "whole_exchange", "trading_desks"))
     lines = [
         "# Markout",
         "",
@@ -498,10 +522,16 @@ def build() -> str:
             + (f": {ex['meta']['orders'] / 1e6:.0f} million hypothetical orders" if ex else "")
             + " |"
         ),
+        (
+            "| [12 Two jobs of a trading desk](reports/12_trading_desks.md) | How should a desk work an order, where should a market "
+            "maker quote, and does an honest fill model change the answer? | The days of 07, every stock"
+            + (f": {td['meta']['jobs'] / 1e6:.0f} million orders to work" if td else "")
+            + " |"
+        ),
         "",
         (
             "There is also a trading desk for SIG's Predictions Cup, a C++ version of the order-book replay from part 02, and "
-            "a C++ simulator that reads the raw exchange feed and rests orders in every stock at once."
+            "C++ simulators that read the raw exchange feed and rest orders, work them or make markets in every stock at once."
         ),
         "",
     ]
@@ -530,8 +560,9 @@ def build() -> str:
             "poker, put–call parity and the Greeks. Published empirical results are in the table below."
         ),
         (
-            "- `make report` regenerates every report and figure from fixed seeds, so the numbers in the text are "
-            "never typed by hand. (Reports 10 and 11 need their long runs first: `make labels` and `make exchange`.)"
+            "- `make report` regenerates every report and figure from fixed seeds, so the results in the text are "
+            "never typed by hand. (Reports 10 to 12 need their long runs first: `make labels`, `make exchange` and "
+            "`make trading-desks`.)"
         ),
         "",
         *replications_section(),
@@ -572,11 +603,12 @@ def build() -> str:
         "make lobster     # LOBSTER sample day (5 stocks, 10 levels)",
         "make optiver     # Optiver data (needs a Kaggle login and the competition rules accepted)",
         "make vol         # S&P 500 and VIX history for report 06",
-        "make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 11",
+        "make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 12",
         "make cpp         # C++ extension (optional; there is a pure-Python fallback)",
         "make test",
         "make labels      # train the models of report 10 (optional; needs the nn extra)",
         "make exchange    # rest orders in every stock of the ten raw days, for report 11 (about ten minutes)",
+        "make trading-desks  # work orders and make markets in every stock, for report 12 (about two hours)",
         "make report      # regenerate every report, figure and results file",
         "make demo        # the desk's offline demo",
         "make desk        # the desk on a paper contest, http://127.0.0.1:8765",
@@ -616,14 +648,14 @@ def build() -> str:
         "src/markout/backtest/    costs, decision rule, sizing, daily PnL",
         "src/markout/decision/    calibration, value of information, Kelly, contest study, journal",
         "src/markout/evaluation/  trial registry, Deflated Sharpe, PBO, bootstrap, holdout guard, Diebold–Mariano",
-        "src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09 and 11",
+        "src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09, 11 and 12",
         "src/markout/learn/       models that decide when to post, trained on four kinds of fills, report 10",
         "src/markout/games/       Glosten–Milgrom, Kyle, market-making arena, Kuhn CFR, card game, report 03",
         "src/markout/options/     Black–Scholes, delta hedging, SPY smile, report 04",
         "src/markout/vol/         S&P 500 / VIX data, variance risk premium, HAR forecast, sizing, hedged straddles, report 06",
         "src/markout/cup/         Predictions Cup desk: sources, matcher, estimates, sizing, paper exchange, local and hosted desk",
         "src/markout/cli.py       the markout command; server.py: the local tool server",
-        "cpp/                     C++17: queue simulator, ITCH feed handler, whole-market simulator, stress test, pybind11 bindings",
+        "cpp/                     C++17: queue simulator, ITCH feed handler, three whole-market simulators, stress test, pybind11 bindings",
         "reports/                 generated reports, figures (light and dark) and results",
         "docs/                    the site (GitHub Pages), the desk in the browser (docs/desk/), the API reference",
         "deploy/                  the hosted desk's pinned requirements and Hugging Face Space card",

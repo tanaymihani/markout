@@ -18,6 +18,7 @@ The name comes from the *markout*, the price move right after a trade, which mar
 - **Checked against real orders.** I put a copy in front of 1.2 million real orders and compared fates. When the real order traded, the simulated queue filled the copy for the same shares at the same moment 97% of the time, a touch-fill backtest 58%. With aggregated depth only, the usual pro-rata guess gets 85%. A [published rule](https://arxiv.org/abs/2612.36065) that matches each cancel to an earlier addition of the same size gets 89%, and keeping the whole queue and its age in mind brings that to 92%.
 - **What a model learns from.** Trained on touch fills, LightGBM posts 10% of all orders; its own backtest promises +0.092 bps per possible order and the real queue pays -0.035. Trained on the real queue it stays out (0.0% posted). 4% of the orders fill only under touch, and those are the winners (+4.0 bps a fill, against -0.8 for a real one), so the model learns from trades that never happened. Most of the loss is one stock, SIRI; with a maker rebate it spreads to INTC, CSCO and MU. A PyTorch network that reads the raw order flow decided no better than LightGBM.
 - **The whole exchange.** The same orders in everything NASDAQ traded on those days, 839 million of them. In all 1,903 stocks that were active enough to measure, touch fills flatter a resting order, by about a quarter of the half-spread. With a maker rebate of 0.2 cents a share they find 220 stocks where the average fill gains; in the queue there is 1. A correction that needs no order ids, 0.83 × the touch markout minus 0.30 × the half-spread, cuts the error by 75% on stocks and days it had not seen.
+- **Put to work.** Two jobs of a trading desk in 1,479 stocks, every choice made on five days and paid on five later ones. An order that has to trade within a minute goes after the best price when it runs away. Should it also step back when the others do, like an exchange's pegged order? Touch fills say yes in 92% of the stocks, the queue in 26%. A desk that asks the queue then pays 81% of the cost of crossing the spread, one that asks touch fills 87%, and an order that rests in one place, the usual baseline of published studies, 88%. A small market maker that goes where touch fills send it, into 570 stocks, is promised $18,193 a day and loses $46,941.
 - **Competition.** A lone market maker quotes a 124-tick spread; one identical rival brings it to 13.8, next to the zero-profit 13.0. Competition removes the rent, not the cost of trading against informed flow.
 - **Volatility premium.** VIX sat above the volatility that followed 86% of the time since 1990, but the textbook Kelly formula asks for 3.8x the growth-optimal size, and every Kelly fraction fitted on 1993–2007 was wiped out after 2008. Selling delta-hedged straddles instead of variance cuts the worst month from 150 to 33 per $1 of vega, though at-the-money options carry less of the premium. No timing rule is shown to help: sold on one monthly calendar, the rule that looked best scores a Sharpe of 0.02 to 1.56 depending only on the day the calendar starts.
 - **Contest sizing.** In a simulated 1,000-player contest that pays only the top 3, 1x Kelly never finishes in the money over 10,000 runs. The best policy tried (0.5x Kelly, all-in in the last 80% of rounds if outside top 3) gets there 2.4% of the time, 8x a random player's odds, and busts in 96% of runs.
@@ -37,8 +38,9 @@ The name comes from the *markout*, the price move right after a trade, which mar
 | [09 Real orders](reports/09_real_orders.md) | Do the fill models agree with what happened to real orders, and what is the best guess without order ids? | The days of 07: 14.6 million orders that joined the best quote |
 | [10 Labels](reports/10_labels.md) | Which simulator's fills should a model learn from, and does a neural network on raw order flow beat LightGBM? | The days of 07: 907,400 possible orders |
 | [11 The whole exchange](reports/11_whole_exchange.md) | How big is the fill gap in every stock, what does it spoil, and can a backtest without order ids correct for it? | The days of 07, every stock: 839 million hypothetical orders |
+| [12 Two jobs of a trading desk](reports/12_trading_desks.md) | How should a desk work an order, where should a market maker quote, and does an honest fill model change the answer? | The days of 07, every stock: 11 million orders to work |
 
-There is also a trading desk for SIG's Predictions Cup, a C++ version of the order-book replay from part 02, and a C++ simulator that reads the raw exchange feed and rests orders in every stock at once.
+There is also a trading desk for SIG's Predictions Cup, a C++ version of the order-book replay from part 02, and C++ simulators that read the raw exchange feed and rest orders, work them or make markets in every stock at once.
 
 ## Results
 
@@ -117,6 +119,13 @@ The paragraphs below are copied from the reports.
   <img alt="Stocks in which the average fill gains, against the rebate, by fill model" src="reports/figures/l_pays.png" width="720">
 </picture>
 
+**12 · Two jobs of a trading desk.** What does an honest fill model change when it is put to work, the decision or only the expected bill? The decision too, in both jobs and for the same reason: an order that moves gives up its place in the line, and touch fills charge nothing for that. *A desk that has to trade* rests an order at the best price and goes after that price when it runs away. Should the order also step back when the others do, as an exchange's pegged order does? With a minute to go, touch fills say yes in 92% of 1,479 stocks and the queue in 26%. On five later days a desk that asks the queue pays 81% of the cost of crossing the spread at once, one that asks touch fills 87% (they had promised 58%), and an order that rests in one place, the usual baseline of published studies, 88%. With five minutes to go the three pay 57%, 60% and 73%. (Is the queue right? On 337,582 orders that existed its bill came out 1.5 points too high, that of touch fills 9 too low.) *A small market maker*, who may stay away, should stay away. Touch fills pick 570 stocks for it and promise $18,193 a day; in the queue those stocks lose $46,941. The 73 stocks the queue itself picks lose $6,247. That part is luck and not fills: pick from enough stocks, and some look good.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="reports/figures/m_tactics_dark.png">
+  <img alt="Cost of five ways to work an order, before and after fees, within one and five minutes" src="reports/figures/m_tactics.png" width="720">
+</picture>
+
 **C++.** The order-book replay and queue simulator from part 02 is sequential and keeps state, so it was the first piece worth porting. `cpp/queue_sim.cpp` (C++17 with pybind11) runs 24–50× faster than the Python version and gives identical output, checked on all five stocks and on randomized event streams. The feed handler of part 11 (`cpp/itch.hpp`, `cpp/market.cpp`) reads a raw NASDAQ day, 350 million messages on average, and follows 84 million orders through every book in 48 to 82 s.
 
 <picture>
@@ -141,12 +150,12 @@ The [demo](docs/demo/DEMO.md) runs the whole loop offline on made-up markets (`m
 
 ## How I tried to keep it honest
 
-- 640 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
+- 695 tests (`make test`). One of them corrupts every future row of the auction data and checks that no feature of the past changes; a deliberately leaky feature fails it, so the test does catch leaks.
 - Walk-forward splits by day, never random rows. Labels never cross a day, so there is nothing to purge; `src/markout/auction/cv.py` explains why.
 - Every variant I tried is logged with its config, daily PnL and git commit, including the losers, so the Deflated Sharpe and PBO count all of the searching. (The 32 auction trials were logged from a working copy whose commit predates this repository's public history, so their SHAs don't resolve on GitHub.)
 - The auction holdout sits behind a guard that refuses a second look (it has been opened 1 time).
 - The tests check known answers from theory: the Glosten–Milgrom spread, Kyle's λ, the value of Kuhn poker, put–call parity and the Greeks. Published empirical results are in the table below.
-- `make report` regenerates every report and figure from fixed seeds, so the numbers in the text are never typed by hand. (Reports 10 and 11 need their long runs first: `make labels` and `make exchange`.)
+- `make report` regenerates every report and figure from fixed seeds, so the results in the text are never typed by hand. (Reports 10 to 12 need their long runs first: `make labels`, `make exchange` and `make trading-desks`.)
 
 ### Replications
 
@@ -185,11 +194,12 @@ make install     # editable install into .venv
 make lobster     # LOBSTER sample day (5 stocks, 10 levels)
 make optiver     # Optiver data (needs a Kaggle login and the competition rules accepted)
 make vol         # S&P 500 and VIX history for report 06
-make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 11
+make itch        # ten NASDAQ ITCH sample days (about 45 GB) for reports 07 to 12
 make cpp         # C++ extension (optional; there is a pure-Python fallback)
 make test
 make labels      # train the models of report 10 (optional; needs the nn extra)
 make exchange    # rest orders in every stock of the ten raw days, for report 11 (about ten minutes)
+make trading-desks  # work orders and make markets in every stock, for report 12 (about two hours)
 make report      # regenerate every report, figure and results file
 make demo        # the desk's offline demo
 make desk        # the desk on a paper contest, http://127.0.0.1:8765
@@ -219,14 +229,14 @@ src/markout/auction/     closing-auction data, audit, features, walk-forward mod
 src/markout/backtest/    costs, decision rule, sizing, daily PnL
 src/markout/decision/    calibration, value of information, Kelly, contest study, journal
 src/markout/evaluation/  trial registry, Deflated Sharpe, PBO, bootstrap, holdout guard, Diebold–Mariano
-src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09 and 11
+src/markout/lob/         LOBSTER and ITCH parsers, fill simulator, markouts, reports 02, 07 to 09, 11 and 12
 src/markout/learn/       models that decide when to post, trained on four kinds of fills, report 10
 src/markout/games/       Glosten–Milgrom, Kyle, market-making arena, Kuhn CFR, card game, report 03
 src/markout/options/     Black–Scholes, delta hedging, SPY smile, report 04
 src/markout/vol/         S&P 500 / VIX data, variance risk premium, HAR forecast, sizing, hedged straddles, report 06
 src/markout/cup/         Predictions Cup desk: sources, matcher, estimates, sizing, paper exchange, local and hosted desk
 src/markout/cli.py       the markout command; server.py: the local tool server
-cpp/                     C++17: queue simulator, ITCH feed handler, whole-market simulator, stress test, pybind11 bindings
+cpp/                     C++17: queue simulator, ITCH feed handler, three whole-market simulators, stress test, pybind11 bindings
 reports/                 generated reports, figures (light and dark) and results
 docs/                    the site (GitHub Pages), the desk in the browser (docs/desk/), the API reference
 deploy/                  the hosted desk's pinned requirements and Hugging Face Space card

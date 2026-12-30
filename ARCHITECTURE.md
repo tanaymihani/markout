@@ -149,6 +149,24 @@ requires every order to come out like the Python reference: same shares, same ti
 markouts. On the ten real days the ten stocks of report 07 were compared order by order with the
 batch engine, and the comparison is stored with each day.
 
+Two more simulators sit on the same reader, for the two jobs of report 12.
+
+- `cpp/execution.cpp` works orders. Every minute an order to buy and one to sell start in every stock,
+  and each is worked by all tactics of the plan at the same time. Tactics share the resting orders
+  they have in common: one that stays where it is, and one for each way to follow the best price (both
+  ways or only toward the market, and how late). So a tactic costs little more than the rule that says
+  when it crosses the spread, and 77 of them run in one pass over the day.
+- `cpp/maker.cpp` makes markets. Its orders depend on each other: a fill changes what the maker holds,
+  and that decides what it quotes next. So every policy has its own orders, position and money under
+  every fill model.
+
+Both look at the best quotes only once every message with the same time stamp is in. A replaced order
+leaves the book and comes back in one message, and a large order walks through the book in many, all with
+one time stamp. In between, the book shows prices nobody could have acted on.
+
+`tests/test_lob_execution.py` and `tests/test_lob_maker.py` hold both to Python versions that are built
+on `simulate_python`, order by order and fill by fill.
+
 Reading a file that somebody else wrote is where C++ goes wrong, so `make sanitize` (also a CI
 job) runs `cpp/stress.cpp` under the address and undefined-behavior sanitizers. A random exchange
 writes feeds that a second, slow book made of plain maps checks message by message, then the same
@@ -279,8 +297,10 @@ correction for touch fills, Kelly sizing with ruin, the auction cost curve), so
 | C++ vs Python | bit-identical fills on randomized streams, all four models | `tests/test_cpp_equivalence.py` |
 | ITCH converter | random feeds written as ITCH bytes must reproduce the synthetic exchange exactly, in Python and C++; unknown references are counted | `tests/test_lob_itch.py` |
 | Whole-market simulator | every order against the Python reference, on random feeds cut at random places | `tests/test_lob_market.py` |
+| Orders to work, market maker | every order and every fill against Python versions built on the reference, on random feeds | `tests/test_lob_execution.py`, `tests/test_lob_maker.py` |
 | C++ on broken input | random, cut and corrupted feeds under AddressSanitizer and UndefinedBehaviorSanitizer | `cpp/stress.cpp` (`make sanitize`) |
 | Whole-exchange study | a made-up market with a planted fill gap; the study has to find it | `tests/test_lob_exchange.py` |
+| Trading-desk study | made-up desks with planted costs and profits; the later days must have no say in any choice | `tests/test_lob_desks.py` |
 | Tool server | the answers equal the library's, over the protocol, in memory and as a process; hostile rules are refused | `tests/test_server.py`, `tests/test_lob_explore.py`, `tests/test_lob_rules.py` |
 | JavaScript vs Python | the browser labs against the Python implementation | `tests/test_site_labs.py` |
 | Docs | the site matches its generator; every Python block in USAGE.md runs | `tests/test_docs.py`, `tests/test_usage.py` |
@@ -299,7 +319,7 @@ on every pull request, every push to `main` and once a week.
 
 ```
 src/markout/        the package (research packages above, plus cli.py, server.py, site.py, readme.py)
-cpp/                C++17: fill simulator, feed handler, whole-market simulator, stress test, pybind11 bindings
+cpp/                C++17: fill simulator, feed handler, three whole-market simulators, stress test, pybind11 bindings
 tests/              pytest suite; tests/e2e/ drives a browser; tests/js/ runs the labs in Node
 reports/            generated reports, figures (light and dark) and results/*.json
 docs/               the site (GitHub Pages), the desk in the browser (docs/desk/), the API reference
